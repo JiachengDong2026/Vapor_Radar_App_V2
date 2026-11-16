@@ -1,8 +1,12 @@
+> **2026-11-16 PPS扫描扩展**：WMS0/1新增`+4C..+88`，`+84=0x50505301`探测能力。默认连续扫描，写`+4C=1`后一个合格PPS执行一次完整扫描并同步DLIA窗口解调；通过现有READ/WRITE/START/STOP对接，原帧格式、ID及全局能力位不变。每次扫描清滤波历史，物理窗口采用DAC写入完成tick。完整寄存器、启动/停止、两路独立就绪、异常及数据关联见[PPS对接规范](PPS_WMS_DLIA_HOST_HANDOFF_20261116.md)。这是源码扩展，历史BIT未更新。
+
 > **2026-11-15现场温控接入**：两台物理TEC103分别复用原位0048/6800/CON11-5/7、遥测0049/6900/CON11-6/8原始UART桥，各只访问本机内部通道1；主机在禁用且空闲时配置38400/8N1并负责仪表协议与在线状态。桥ID00480100/00490100不能当实体型号，已读到型号103、版本4370，详见[两路TEC103契约](../integration/sensors/TEC103_GPIO_20261115.md)。现用BIT仍有source004A/page6A00/ID004A0103和extensions=0x3B，但6A为legacy CON19实验接口，现场上位机不呈现、不自动启用或发送仪表事务；[旧6A契约](RD105_INTEGRATION_20261115.md)不代表GPIO两台设备。复用已JTAG SRAM加载及只读验证的同一BIT，不改RTL/ID/寄存器。AI8自动扫描仍见[AI8接口](AI8_SCAN_CONTRACT_20261114.md)。
 
 > **2026-11-15 SDFM300迁移**：当前距离设备为300米SDFM300，默认460800/8N1、单UART、4字节主动输出；旧模式/命令与LF管脚已撤回。寄存器、有效性、电气接线及上行兼容语义以[SDFM300接口](../integration/sensors/SDFM300.md)为准。历史板测和旧BIT仅覆盖当时设备。
 
 > **2026-11-13 正式版本**：默认 lane/source `0x0041` 为 HC2A，ID `0x00410106`、page `0x6100`、诊断 HCD2。VLP1 帧及 RH/T schema 1 保持兼容；旧 HMP 压力补偿/COMMIT 不适用。接口以[HC2A正式规范](../integration/sensors/HC2A_ROASCII.md)为准，整机身份与BIT见[最新说明](../LOWER_COMPUTER_RELEASE_20261113.md)。AI8 为配置单通道，八路需主机依次切换，非自动扫描。
+
+> 2026-11-16：DLIA新增主机计算SOS系数下发、2～8阶配置及设计采样率/截止频率回读。使用模块+F0的`534F5301`探测能力；合并最新AI8/RD105更新后全局扩展word为0x3B，SOS未新增全局能力位。完整上位机流程见[SOS对接规范](DLIA_SOS_HOST_HANDOFF_20261116.md)，验证与归档BIT边界见[修订记录](../INTEGRATION_REVISION_20261116_DLIA_SOS.md)。
 
 > 2026-10-27：HMP/AI8 与 CON19 恢复实测双设备实现，AI8 保留单通道 schema 2 和设温核验；撤回扫描、通用参数事务及独立 RD105，扩展能力 word 为 `0x29`。EPSILON MAIN 下行/RTCM 和 DLIA 截止频率扩展保留。当前接口及验证边界见[恢复记录](../INTEGRATION_REVISION_20261027_HMP_AI8.md)。
 
@@ -846,7 +850,7 @@ RAW上传还需要raw_stream_mask对应bit32/33、global_enable及STREAM/USB使�
 | +0x14 / +0x18 | 1f相位/2f独立修正，U32整圈 |
 | +0x1C | 请求输出Hz（1..input_rate/8） |
 | +0x20 | MODE bit0用WMS参考、bit1启用幅值计算、bit2旁路低通；当前format0要求bit1=1 |
-| +0x24 / +0x28 | 四阶1kHz低通profile：0x00040101（1MHz）或0x00040102（12.5MHz）；数值格式描述仍为0x20112E10 |
+| +0x24 / +0x28 | 内置四阶低通profile：0x00040101（1MHz）或0x00040102（12.5MHz），默认1kHz；2026-11-16自定义SOS为0x80000000 OR 阶数，实际配置读+64/+E8/+EC；数值格式仍为0x20112E10 |
 | +0x2C / +0x30 / +0x34 | 输入/混频/滤波饱和计数 |
 | +0x38 / +0x3C | 输出点计数 / 排队点数 |
 | +0x40 | 分片点数1..256 |

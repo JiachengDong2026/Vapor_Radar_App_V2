@@ -1,3 +1,5 @@
+> **2026-11-16 PPS扫描记录补充**：BIN仍为原始VLP拼接，不新增文件头或payload字段。PPS模式需旁车记录每通道模式、等待电平、WMS/DAC/ADC/DLIA及SOS配置、PPS seq/tick与WMS cycle_id、实际START/END、计数/错误、TIME资格及UTC锚点依据。DLIA帧中没有新增PPS seq；模式不能仅由旧帧ID推断。当前Qt不会自动保存新增字段，具体关联和一致性读取见[PPS对接规范](PPS_WMS_DLIA_HOST_HANDOFF_20261116.md)。
+
 > **2026-11-15 SDFM300迁移**：当前距离设备为300米SDFM300，默认460800/8N1、单UART、4字节主动输出；旧模式/命令与LF管脚已撤回。寄存器、有效性、电气接线及上行兼容语义以[SDFM300接口](../integration/sensors/SDFM300.md)为准。历史板测和旧BIT仅覆盖当时设备。
 
 > 2026-10-11 同步：本文存储格式适用于仓库 `host/qt_monitor` V0.2.5；V0.2.5 仅改变 WMS 电压输入显示及边界检查，BIN 格式未变。下述采集记录为历史证据。
@@ -153,7 +155,7 @@ CON16 电压 = -code1 × 5 / (8388608 × G) V = -code1 × 10 / 8388608 V
 
 当前硬件输出使用 format0；不要将 DLIA MODE 寄存器误认为 payload 格式选择。I/Q可以有正负，幅值H1/H2应非负。读取format1时GUI以 `min(2147483647, floor(hypot(I,Q)))` 生成对应幅值；format0/2直接读取H1/H2。
 
-H1/H2单位为数字幅值 code，不能直接套用 ADC 输入电压公式，也没有自动换算成浓度。H2峰值为合格完整周期内的 `max(H2[j])`；转成 ppm 需要另行浓度标定、基线处理及相关实验参数。当前四阶 Butterworth 版本 profile=0x00040101、截止频率固定1kHz（ADC 1MS/s）；这些配置不包含在每个 DLIA payload 中，应另外存档。
+H1/H2单位为数字幅值 code，不能直接套用 ADC 输入电压公式，也没有自动换算成浓度。H2峰值为合格完整周期内的 `max(H2[j])`；转成 ppm 需要另行浓度标定、基线处理及相关实验参数。默认内置四阶 Butterworth profile=0x00040101、截止频率默认1kHz（ADC 1MS/s）。2026-11-16扩展支持2～8阶自定义SOS，profile=0x80000000|阶数，详见[SOS对接规范](DLIA_SOS_HOST_HANDOFF_20261116.md)。滤波配置不包含在每个DLIA payload中，必须另外存档实际采样率、截止频率、阶数、完整整数系数、输出率、模式和生效配置序号，以支持正确回放。
 
 常用100Hz扫描、10kHz解调输出，对应约100点/扫描。GUI要求点数与 `output_rate/scan_hz` 相差不超过1且 flags 中无0x38异常位，才生成完整周期峰值。离线处理不能永远硬编码100点，应使用本次实际参数。
 

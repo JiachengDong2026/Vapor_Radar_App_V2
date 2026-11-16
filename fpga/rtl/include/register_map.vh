@@ -316,6 +316,18 @@
 // Retained EPSILON and DLIA host extensions, 2026-10-17.
 `define REG_DILA_CUTOFF_SHADOW    8'h58
 `define REG_DILA_CUTOFF_ACTIVE    8'h5C
+`define REG_DILA_FILTER_ORDER_SHADOW 8'h60
+`define REG_DILA_FILTER_ORDER_ACTIVE 8'h64
+`define REG_DILA_COEFF_WORD_BASE    8'h68
+`define REG_DILA_COEFF_WORD_LAST    8'hDC
+`define REG_DILA_DESIGN_RATE_SHADOW 8'hE0
+`define REG_DILA_DESIGN_CUTOFF_SHADOW 8'hE4
+`define REG_DILA_DESIGN_RATE_ACTIVE 8'hE8
+`define REG_DILA_DESIGN_CUTOFF_ACTIVE 8'hEC
+`define REG_DILA_SOS_API_ID          8'hF0
+`define REG_DILA_SOS_STATUS          8'hF4
+`define REG_DILA_CONFIG_GENERATION   8'hF8
+`define REG_DILA_INPUT_RATE_ACTUAL   8'hFC
 `define REG_EPSILON_TX_CONTROL   8'h40
 `define REG_EPSILON_TX_LENGTH    8'h44
 `define REG_EPSILON_TX_KIND      8'h48
@@ -363,5 +375,23 @@
 `define REG_AI8_PARAM_STATUS     8'h8C
 `define REG_AI8_PARAM_READBACK   8'h90
 `define REG_AI8_PARAM_COUNT      8'h94
+
+// PPS single-scan extension; independent per WMS channel, reset mode=0.
+`define REG_WMS_TRIGGER_MODE           8'h4C
+`define REG_WMS_IDLE_LEVEL             8'h50
+`define REG_WMS_TRIGGER_STATUS         8'h54
+`define REG_WMS_TRIGGER_COUNT          8'h58
+`define REG_WMS_MISSED_COUNT           8'h5C
+`define REG_WMS_LAST_PPS_SEQ           8'h60
+`define REG_WMS_LAST_PPS_LO            8'h64
+`define REG_WMS_LAST_PPS_HI            8'h68
+`define REG_WMS_ACTUAL_START_LO        8'h6C
+`define REG_WMS_ACTUAL_START_HI        8'h70
+`define REG_WMS_ACTUAL_END_LO          8'h74
+`define REG_WMS_ACTUAL_END_HI          8'h78
+`define REG_WMS_COMPLETED_COUNT        8'h7C
+`define REG_WMS_ABORTED_COUNT          8'h80
+`define REG_WMS_TRIGGER_API            8'h84
+`define REG_WMS_REJECTED_COUNT         8'h88
 
 `endif
