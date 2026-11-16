@@ -356,4 +356,12 @@
 `define REG_MOTOR_WATCHDOG_MS       8'h44
 `define REG_MOTOR_PULSES_PER_MM     8'h48
 
+// AI8 single-register parameter mailbox, manual section 7.
+`define REG_AI8_PARAM_COMMAND    8'h80
+`define REG_AI8_PARAM_ADDRESS    8'h84
+`define REG_AI8_PARAM_VALUE      8'h88
+`define REG_AI8_PARAM_STATUS     8'h8C
+`define REG_AI8_PARAM_READBACK   8'h90
+`define REG_AI8_PARAM_COUNT      8'h94
+
 `endif
