@@ -367,6 +367,12 @@
 `define REG_MOTOR_CLOCK_HZ          8'h40
 `define REG_MOTOR_WATCHDOG_MS       8'h44
 `define REG_MOTOR_PULSES_PER_MM     8'h48
+`define REG_MOTOR_MAX_MOVE_PULSES   8'h4c
+`define REG_MOTOR_MIN_FREQ_HZ       8'h50
+`define REG_MOTOR_MAX_FREQ_HZ       8'h54
+`define MOTOR_MAX_MOVE_PULSES       10000
+`define MOTOR_MIN_FREQ_HZ           20
+`define MOTOR_MAX_FREQ_HZ           1000
 
 // PPS single-scan extension; independent per WMS channel, reset mode=0.
 `define REG_WMS_TRIGGER_MODE           8'h4C

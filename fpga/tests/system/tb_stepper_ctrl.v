@@ -32,7 +32,7 @@ module tb_stepper_ctrl;
         if(pul)high_cycles=high_cycles+1;
         if(!pul && prev)begin
             falls=falls+1;last_high=high_cycles;
-            if(!allow_truncate && high_cycles<13)$fatal(1,"short pulse");
+            if(!allow_truncate && high_cycles<5)$fatal(1,"short pulse");
         end
         prev=pul;
     end
@@ -40,8 +40,13 @@ module tb_stepper_ctrl;
         repeat(4)@(negedge clk);rst=1;repeat(3)@(negedge clk);
         if(!ena || pul || busy)$fatal(1,"boot must disable DM422");
         rd_eq('h6700,'h00470200);rd_eq('h6730,4);rd_eq('h671c,100);
-        wr('h672c,1,11);wr('h6710,0,7);wr('h6710,5001,7);wr('h6710,-5001,7);
-        wr('h6714,19,7);wr('h6714,401,7);wr('h6718,50,6);wr('h671c,100,6);
+        rd_eq('h6710,40);rd_eq('h6714,100);rd_eq('h6748,400);
+        rd_eq('h674c,10000);rd_eq('h6750,20);rd_eq('h6754,1000);
+        wr('h6748,1,6);wr('h674c,1,6);wr('h6750,1,6);wr('h6754,1,6);
+        wr('h6714,20,0);rd_eq('h6718,250);rd_eq('h6714,20);
+        wr('h6710,'h80000000,7);wr('h6710,'h7fffffff,7);
+        wr('h672c,1,11);wr('h6710,0,7);wr('h6710,10001,7);wr('h6710,-10001,7);
+        wr('h6714,19,7);wr('h6714,1001,7);wr('h6718,50,6);wr('h671c,100,6);
         wr('h6730,0,7);wr('h6738,0,7);
         wr('h6738,1,0);wr('h6704,1,0);repeat(4)@(negedge clk);
         if(ena)$fatal(1,"enable after real heartbeat");
@@ -52,19 +57,20 @@ module tb_stepper_ctrl;
         move(-2);idle;if(rises!=5 || pos!=1 || !dir || id!=2)$fatal(1,"reverse accounting");
         wr('h6714,400,0);rd_eq('h6718,13);move(1);idle;
         if(last_high!=13 || rises!=6)$fatal(1,"400Hz ceiling");
+        wr('h6714,1000,0);rd_eq('h6718,5);rd_eq('h6714,1000);
         // Long finite moves must be sustained by explicit host heartbeat writes.
-        saved=rises;move(5000);
+        saved=rises;move(10000);
         while(busy)begin repeat(1000)@(negedge clk);wr('h6738,1,0);end
-        if(rises!=saved+5000 || remn!=0)$fatal(1,"5000 forward completion");
-        saved=rises;move(-5000);
+        if(rises!=saved+10000 || pos!=10002 || remn!=0 || last_high!=5)$fatal(1,"10000 forward completion");
+        saved=rises;move(-10000);
         while(busy)begin repeat(1000)@(negedge clk);wr('h6738,1,0);end
-        if(rises!=saved+5000 || pos!=2 || remn!=0)$fatal(1,"5000 reverse completion");
+        if(rises!=saved+10000 || pos!=2 || remn!=0)$fatal(1,"10000 reverse completion");
         saved=rises;move(10);repeat(8)@(negedge clk);wr('h672c,2,0);idle;
         if(rises!=saved || ena)$fatal(1,"stop during setup holds without pulses");
         move(10);wait(pul);wr('h672c,2,0);idle;
-        if(rises!=saved+1 || remn!=9 || ena || last_high!=13)$fatal(1,"normal high stop");
-        // A 5000-pulse move cannot synthesize its own host heartbeat.
-        move(5000);allow_truncate=1;
+        if(rises!=saved+1 || remn!=9 || ena || last_high!=5)$fatal(1,"normal high stop");
+        // A 10000-pulse move cannot synthesize its own host heartbeat.
+        move(10000);allow_truncate=1;
         // A late heartbeat revives liveness but does not clear a latched fault.
         repeat(21000)@(negedge clk);
         if(!ena || busy || pul || remn==0 || !(errors&1))$fatal(1,"watchdog release");

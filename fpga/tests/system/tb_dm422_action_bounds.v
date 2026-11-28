@@ -26,10 +26,10 @@ module tb_dm422_action_bounds;
  initial begin
  repeat(5)@(negedge clk);rst=1;
  act(5,0,0);act(4,1,0);
- act(1,5000,0);if(targets!=1||starts!=1||last_target!=5000||!busy)$fatal(1,"positive signed passthrough");
- act(2,0,0);act(1,-5000,0);if(targets!=2||starts!=2||last_target!=-32'd5000||!busy)$fatal(1,"negative signed passthrough");
+ act(1,10000,0);if(targets!=1||starts!=1||last_target!=10000||!busy)$fatal(1,"positive signed passthrough");
+ act(2,0,0);act(1,-10000,0);if(targets!=2||starts!=2||last_target!=-32'd10000||!busy)$fatal(1,"negative signed passthrough");
  act(2,0,0);
- act(1,0,7);act(1,5001,7);act(1,-5001,7);
+ act(1,'h80000001,7);act(1,'h00010001,7);act(1,0,7);act(1,10001,7);act(1,-10001,7);
  if(targets!=2||starts!=2||busy)$fatal(1,"rejected target started motion");
  $display("TEST_PASS tb_dm422_action_bounds real action12 adapter signed boundaries no invalid launch");$finish;
  end

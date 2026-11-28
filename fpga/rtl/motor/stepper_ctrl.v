@@ -42,7 +42,7 @@ module stepper_ctrl #(parameter integer SYS_CLK_HZ=100000000)(
     wire divider_busy,divider_done;
     wire [31:0] quotient;
     wire frequency_write=selected && cfg_write && offset==8'h14 && cfg_addr[1:0]==0;
-    wire frequency_invalid=busy || cfg_wstrb!=4'hf || cfg_wdata<20 || cfg_wdata>400;
+    wire frequency_invalid=busy || cfg_wstrb!=4'hf || cfg_wdata<`MOTOR_MIN_FREQ_HZ || cfg_wdata>`MOTOR_MAX_FREQ_HZ;
     wire divider_start=(frequency_write && !frequency_invalid && calc_state==0 && !divider_busy) || calc_state==2;
     config_divider u_divider(.clk(sys_clk),.rst_n(rst_sys_n),.start(divider_start),
         .numerator(calc_state==2?SYS_CLK_HZ:SYS_CLK_HZ+{cfg_wdata[30:0],1'b0}-1'b1),.denominator(calc_state==2?{calc_half[30:0],1'b0}:{cfg_wdata[30:0],1'b0}),
@@ -72,7 +72,10 @@ module stepper_ctrl #(parameter integer SYS_CLK_HZ=100000000)(
             8'h3c:cfg_rdata=core_status;
             8'h40:cfg_rdata=SYS_CLK_HZ;
             8'h44:cfg_rdata=2000;
-            8'h48:cfg_rdata=400;
+            `REG_MOTOR_PULSES_PER_MM:cfg_rdata=400;
+            `REG_MOTOR_MAX_MOVE_PULSES:cfg_rdata=`MOTOR_MAX_MOVE_PULSES;
+            `REG_MOTOR_MIN_FREQ_HZ:cfg_rdata=`MOTOR_MIN_FREQ_HZ;
+            `REG_MOTOR_MAX_FREQ_HZ:cfg_rdata=`MOTOR_MAX_FREQ_HZ;
             default:known_register=0;
         endcase
         if(selected)begin
@@ -83,7 +86,7 @@ module stepper_ctrl #(parameter integer SYS_CLK_HZ=100000000)(
                 else case(offset)
                     8'h04:if(cfg_wdata>3 || (cfg_wdata[1] && (busy || cfg_wdata[0])))begin cfg_error=1;cfg_error_code=7;end
                     8'h10:if(busy)begin cfg_error=1;cfg_error_code=8;end
-                        else if(cfg_wdata==0 || (cfg_wdata[31]?(~cfg_wdata+1'b1):cfg_wdata)>5000)begin cfg_error=1;cfg_error_code=7;end
+                        else if(cfg_wdata==0 || (cfg_wdata[31]?(~cfg_wdata+1'b1):cfg_wdata)>`MOTOR_MAX_MOVE_PULSES)begin cfg_error=1;cfg_error_code=7;end
                     8'h14:if(busy)begin cfg_error=1;cfg_error_code=8;end
                         else if(frequency_invalid)begin cfg_error=1;cfg_error_code=7;end
                     8'h20:if(cfg_wdata!=0)begin cfg_error=1;cfg_error_code=7;end

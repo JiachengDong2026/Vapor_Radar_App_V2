@@ -353,6 +353,7 @@ module action_controller #(
                 case(args[31:0])
                     1:case(pc)
                         0:begin op=ASSERT_BITS;address=32'h6708;mask=10;value=2;end
+                        // Validate the full signed target in the motor adapter before enable/start.
                         1:begin op=WRITE;address=32'h6710;value=args[63:32];end
                         2:begin op=RMW;address=4;mask=1;value=1;end
                         3:begin op=RMW;address=32'h6704;mask=1;value=1;end

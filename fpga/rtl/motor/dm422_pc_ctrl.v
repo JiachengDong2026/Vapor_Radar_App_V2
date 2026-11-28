@@ -1,3 +1,4 @@
+`include "register_map.vh"
 // Standalone JTAG GUI controller. control is a single clock-synchronous VIO bus.
 // [0] enable, [1] move toggle, [2] stop toggle, [3] direction,
 // [4] heartbeat toggle, [31:16] pulse count, [63:32] half-period clocks.
@@ -15,8 +16,8 @@ module dm422_pc_ctrl #(
 );
     localparam [2:0] IDLE=0, SETTLE=1, HIGH_PHASE=2, LOW_PHASE=3;
     localparam integer SETTLE_CYCLES = CLK_HZ / 100; // 10 ms
-    localparam integer MIN_HALF = (CLK_HZ + 799) / 800; // <=400 Hz
-    localparam integer MAX_HALF = CLK_HZ / 40; // >=20 Hz
+    localparam integer MIN_HALF = (CLK_HZ + 2*`MOTOR_MAX_FREQ_HZ - 1) / (2*`MOTOR_MAX_FREQ_HZ);
+    localparam integer MAX_HALF = CLK_HZ / (2*`MOTOR_MIN_FREQ_HZ);
     reg [2:0] state;
     reg move_d, stop_d, heartbeat_d, alive;
     reg busy, done, stopped, fault, range_error, stop_pending;
@@ -25,7 +26,7 @@ module dm422_pc_ctrl #(
     wire move_edge = control[1] != move_d;
     wire stop_edge = control[2] != stop_d;
     wire heartbeat_edge = control[4] != heartbeat_d;
-    wire valid_config = control[31:16] >= 1 && control[31:16] <= 5000 &&
+    wire valid_config = control[31:16] >= 1 && control[31:16] <= `MOTOR_MAX_MOVE_PULSES &&
                         control[63:32] >= MIN_HALF && control[63:32] <= MAX_HALF;
     // Status is not an encoder position. sent counts completed output pulses.
     assign status = {5'b0,state,sent,stopped,motor_dir,alive,range_error,
