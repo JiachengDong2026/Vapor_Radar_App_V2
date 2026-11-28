@@ -4,11 +4,12 @@ module dila_mixer (
     input wire signed [17:0] cos_1f,sin_1f,cos_2f,sin_2f,
     input wire [193:0] in_tag,
     output reg out_valid,output reg [127:0] out_iq,
-    output reg [193:0] out_tag,output reg saturation
+    output reg [193:0] out_tag,output reg saturation,output wire busy
 );
     reg valid_product;
     reg signed [49:0] product[0:3];
     reg [193:0] product_tag;
+    assign busy=valid_product || out_valid;
     function signed [31:0] quantize;
         input signed [49:0] value;
         reg signed [50:0] rounded;

@@ -5,7 +5,7 @@ module tb_dila_numeric;
     reg [31:0] phase=0,p1=0,p2=0,sample=0;
     reg [193:0] tag=0;
     wire signed [17:0] sin1,cos1,sin2,cos2;
-    wire mv,ms;
+    wire mv,ms,mb;
     wire [127:0] mi;
     wire [193:0] mt;
     wire [1:0] fv,fs,fb,hv,hb;
@@ -17,7 +17,7 @@ module tb_dila_numeric;
     integer n,count0=0,count1=0,hcount0=0,hcount1=0;
     dila_ref_gen refgen(.phase(phase),.phase_1f(p1),.phase_2f_correction(p2),.sin_1f(sin1),.cos_1f(cos1),.sin_2f(sin2),.cos_2f(cos2));
     dila_mixer mix(.clk(clk),.rst_n(rst_n),.in_valid(valid),.sample(sample),.cos_1f(cos1),.sin_1f(sin1),.cos_2f(cos2),.sin_2f(sin2),
-        .in_tag(tag),.out_valid(mv),.out_iq(mi),.out_tag(mt),.saturation(ms));
+        .in_tag(tag),.out_valid(mv),.out_iq(mi),.out_tag(mt),.saturation(ms),.busy(mb));
     dila_lpf #(.B0(48'sd691437427),.B1(48'sd1382874854),.B2(48'sd691437427),.A1(-48'sd140112212256429),.A2(48'sd69746233828473)) f0(
         .clk(clk),.rst_n(rst_n),.clear(1'b0),.in_valid(mv),.in_iq(mi),.in_tag(mt),.bypass(1'b0),
         .out_valid(fv[0]),.out_iq(fi0),.out_tag(ft0),.saturation(fs[0]),.busy(fb[0]));
@@ -27,6 +27,7 @@ module tb_dila_numeric;
     dila_magnitude h0(.clk(clk),.rst_n(rst_n),.start(fv[0] && ft0[5:0]==0),.iq(fi0),.tag(ft0),.valid(hv[0]),.busy(hb[0]),.point(hp0),.point_tag(ht0));
     dila_magnitude h1(.clk(clk),.rst_n(rst_n),.start(fv[1] && ft1[5:0]==0),.iq(fi1),.tag(ft1),.valid(hv[1]),.busy(hb[1]),.point(hp1),.point_tag(ht1));
     always @(posedge clk)if(rst_n)begin
+        if((mix.valid_product || mv) && !mb)$fatal(1,"Mixer busy lost an in-flight product");
         if(fv[0])begin
             if(ft0[31:0]!=count0 || fi0!==expect0[count0])$fatal(1,"LPF0 idx=%0d tag=%0d got=%h expected=%h",count0,ft0[31:0],fi0,expect0[count0]);
             count0=count0+1;

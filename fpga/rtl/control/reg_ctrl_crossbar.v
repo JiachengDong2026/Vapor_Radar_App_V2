@@ -56,7 +56,10 @@ module reg_ctrl_crossbar #(
         if(cfg_valid && state==ISSUE && !deadline)slave_valid=request_slot;
         if(cfg_valid && state==RESPONSE)begin
             cfg_ready=1;cfg_error=response_error;
-            cfg_rdata=response_rdata;cfg_error_code=response_code;
+            cfg_rdata=response_rdata;
+            // Normalize after response capture so slave error generation and
+            // the fallback-code mux do not share the same timing path.
+            cfg_error_code=response_error ? (response_code==0 ? 4'd15 : response_code) : 4'd0;
         end
     end
     always @(posedge sys_clk or negedge rst_sys_n)begin
@@ -85,7 +88,7 @@ module reg_ctrl_crossbar #(
                         timeout_count<=timeout_count+1'b1;state<=RESPONSE;
                     end else if(selected_ready)begin
                         response_rdata<=selected_rdata;response_error<=selected_error;
-                        response_code<=selected_error ? (selected_code==0 ? 4'd15 : selected_code) : 4'd0;
+                        response_code<=selected_code;
                         state<=RESPONSE;
                     end else wait_count<=wait_count+1'b1;
                 end

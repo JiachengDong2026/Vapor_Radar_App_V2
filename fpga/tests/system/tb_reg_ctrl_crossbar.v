@@ -40,6 +40,15 @@ module tb_reg_ctrl_crossbar;
         se=21'd1<<3;sc[15:12]=7;
         transfer('h2000,0,0,7,'h1003);sc[15:12]=0;
         transfer('h2000,0,0,15,'h1003);se=0;
+        // All slave code values are captured, then normalized only when the
+        // captured error bit is set. A successful slave may leave a stale code.
+        for(i=0;i<16;i=i+1)begin
+            sc[15:12]=i;se=0;
+            transfer('h2000,0,0,0,'h1003);
+            se=21'd1<<3;
+            transfer('h2000,0,0,i==0 ? 4'd15 : i[3:0],'h1003);
+        end
+        se=0;sc=0;
         // Request fields are captured; stored response survives slave changes.
         @(negedge clk);v=1;w=1;a='h2000;d='h12345678;st=5;sr=0;
         @(negedge clk);a='h3000;d=0;w=0;st=0;#1;
