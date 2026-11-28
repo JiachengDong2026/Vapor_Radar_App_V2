@@ -1592,7 +1592,7 @@ inout wire i2c_sda;
 
 # 8.18 `sdfm300_uart`
 
-单UART被动接收SDFM300的`5C + u16厘米LE + ~(low+high)`四字节流；默认460800/8N1。上电主动输出，自动1kHz/50Hz；不发送启停或频率设置。FFFF为无回波，5..30000 cm乘10发布毫米，时间戳为帧头起始位。详见[SDFM300接口](integration/sensors/SDFM300.md)。
+单UART被动接收SDFM300的`5C + u16厘米LE + ~(low+high)`四字节流；默认460800/8N1。上电主动输出，自动1kHz/50Hz；通过新增0x6560显式发送厂家开始/停止命令，0x6564/68查询发送状态/计数，0x65FC检查能力；不设置固定频率。FFFF为无回波，5..30000 cm乘10发布毫米，时间戳为帧头起始位。详见[SDFM300接口](integration/sensors/SDFM300.md)。
 
 ---
 
@@ -2081,7 +2081,7 @@ PTB/HMP/EPSILON/SDFM300 的设备供电按各自手册/现有线束提供，**�
 | `FPGA_RS485_TXD_L` | AN16 | HMP |
 | `FPGA_RS485_RXD_L` | AM17 | HMP |
 | `FPGA_RS485_DERE_L` | AN19 | HMP DE/RE |
-| `FPGA_UART_TXD_L` | AP14 | SDFM300 TX idle high |
+| `FPGA_UART_TXD_L` | AP14 | SDFM300 command TX, idle high |
 | `FPGA_UART_RXD_L` | AN14 | SDFM300 RX |
 | `FPGA_UART_EN_L` | AK16 | TTL UART enable |
 | `SYNC_IN` | AP18 | GNSS sync/1PPS |
@@ -2425,7 +2425,7 @@ PC/模拟 host -> VLP CMD -> cmd_decoder -> reg -> RESP，全链路仿真。
 - HMP；
 - EPSILON + 1PPS；
 - BMP/SHT 共总线；
-- SDFM300 passive RX；
+- SDFM300距离RX与显式UART启停TX；
 - RD105；
 - motor。
 

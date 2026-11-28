@@ -1,3 +1,5 @@
+> 2026-11-17 SDFM300厂家UART启停扩展：新增0x6560命令、0x6564发送状态、0x6568发送计数和0x65FC能力；原CONTROL与START/STOP_ACQ只控制接收。见[接口契约](../integration/sensors/SDFM300.md)。
+
 > **2026-11-16 PPS扫描扩展**：WMS0/1新增`+4C..+88`，`+84=0x50505301`探测能力。默认连续扫描，写`+4C=1`后一个合格PPS执行一次完整扫描并同步DLIA窗口解调；通过现有READ/WRITE/START/STOP对接，原帧格式、ID及全局能力位不变。每次扫描清滤波历史，物理窗口采用DAC写入完成tick。完整寄存器、启动/停止、两路独立就绪、异常及数据关联见[PPS对接规范](PPS_WMS_DLIA_HOST_HANDOFF_20261116.md)。这是源码扩展，历史BIT未更新。
 
 > **2026-11-15现场温控接入**：两台物理TEC103分别复用原位0048/6800/CON11-5/7、遥测0049/6900/CON11-6/8原始UART桥，各只访问本机内部通道1；主机在禁用且空闲时配置38400/8N1并负责仪表协议与在线状态。桥ID00480100/00490100不能当实体型号，已读到型号103、版本4370，详见[两路TEC103契约](../integration/sensors/TEC103_GPIO_20261115.md)。现用BIT仍有source004A/page6A00/ID004A0103和extensions=0x3B，但6A为legacy CON19实验接口，现场上位机不呈现、不自动启用或发送仪表事务；[旧6A契约](RD105_INTEGRATION_20261115.md)不代表GPIO两台设备。复用已JTAG SRAM加载及只读验证的同一BIT，不改RTL/ID/寄存器。AI8自动扫描仍见[AI8接口](AI8_SCAN_CONTRACT_20261114.md)。

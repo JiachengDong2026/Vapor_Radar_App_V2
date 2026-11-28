@@ -252,6 +252,13 @@
 `define REG_SDFM300_INVALID_COUNT    8'h30
 `define REG_SDFM300_FIFO_LEVEL          8'h34
 `define REG_SDFM300_DROP_COUNT          8'h38
+`define REG_SDFM300_DEVICE_COMMAND      8'h60
+`define REG_SDFM300_COMMAND_STATUS      8'h64
+`define REG_SDFM300_TX_COMMAND_COUNT    8'h68
+`define REG_SDFM300_COMMAND_API         8'hFC
+`define SDFM300_COMMAND_API_VERSION     32'h53444601
+`define SDFM300_COMMAND_STOP            32'd0
+`define SDFM300_COMMAND_START           32'd2
 
 // RD105 offsets.
 `define REG_RD105_BAUD              8'h10
