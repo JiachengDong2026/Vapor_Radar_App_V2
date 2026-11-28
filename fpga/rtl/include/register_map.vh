@@ -201,6 +201,8 @@
 `define HC2A_DEBUG_SIGNATURE        32'h48434432
 
 // EPSILON2 offsets.
+`define GNSS_DUAL_MODE_ID           32'h00420102
+`define REG_GNSS_DEVICE_SELECT      8'h80
 `define REG_EPS_BAUD                8'h10
 `define REG_EPS_FDI_MSG_MASK_LO     8'h14
 `define REG_EPS_FDI_MSG_MASK_HI     8'h18
