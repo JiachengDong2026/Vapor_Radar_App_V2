@@ -235,3 +235,24 @@
 本机 `jtag_eos_20261129_170802/same_bit_3m.log` 记录的下载文件为 `D:/Project/FPGA_Programmer/versions/870364e37d6a4471570289e3a8518edd88a4af6f26da1b33833b5afb61c6adbb/vapor_lidar_top.bit`。实算 SHA-256 与目录名一致，配套 `qualification.json` 对应源提交 `dab6d5d`。成功脚本在打开目标前设置并读回 `TEST_TCK=3000000`，下载结束后立即及 1 秒后分别读得 `0x109079FC`，七项配置检查通过。`loopback.log` 中每档比较 512 个块，共 8 MiB，6 MHz 有 431 个块不匹配，3 MHz 有 0 个块不匹配。
 
 17:23 的桌面任务记录为 `mode=check`。该任务释放编程锁后，独立打开 JTAG，连续四次读回 `IDCODE=04A4E093`、`CONFIG_STATUS=0x109079FC`，内部 DONE、DONE 引脚和 EOS 均为 1。Windows 当前枚举到 Xilinx 下载电缆；WinUSB 启用的 `04B4:00F1` 接口数为 0，系统中两条 FX3 历史设备记录均为 `Unknown`。本次无法取得 bulk 系统 ID、控制状态和实际通道序列。运行镜像身份依据成功日志和文件散列，现场保留该运行状态及已有 190 字参数快照。六路实采 0 轮，Flash 擦写 0 次。需要现场将板侧 FX3 数据 USB 接回 422Laptop3，再核对停机读回。独立读回在本机 `D:/Project/Test/ai8_six_20261129/live1723-independent.log` 和 `live_1723/`。
+
+### 2026-11-29 启动 Flash 固化与六路 SRAM 实板验收
+
+按现场指定，启动 Flash 写入桌面脚本选中的 `dab6d5d`，六路固件 `587426b` 加载到 SRAM。时间为北京时间。
+
+**启动 Flash。** 桌面 BIT 的 SHA-256 为 `870364e37d6a4471570289e3a8518edd88a4af6f26da1b33833b5afb61c6adbb`。原生 BIT 的 SPI_BUSWIDTH 为 1。使用该版同一签核布线检查点，经工程 `export_flash_image.tcl` 生成 SPIx4、32 位寻址、10.6 MHz 的启动文件。原生和 SPIx4 BIT 的 5,894,712 个 FDRI 配置字匹配，数据 SHA-256 均为 `f78d8d1fb13fccadb913907361f437a9a55f5d8964f579901ed153ad2bc6553b`。SPIx4 BIT 的 SHA-256 为 `e146b5f8473fe00f3a6bcf4b060a194b9e76d354b2271ecff4f3db31bd9715c1`。
+
+板上 U2 返回 JEDEC ID `20 BB 19`，与 MT25QU256、1.8 V、32 MiB 相符，启动拨码 M[2:0]=001。用 3 MHz JTAG 加载间接 SPI 编程核后，完整读出 33,554,432 字节，全为 `FF`。原备份 `flash-before.bin` 的 SHA-256 为 `60f2ef0f4cf4249f713191d827fa964e07bd29a692838ca50707b7292e28494c`。启动载荷位于 `0x00000000–0x0167D0EB`，实际擦写和校验范围为 `0x00000000–0x0167FFFF`，共 360 个 64 KiB 扇区。最后一个扇区的 12,052 个尾部字节取自原备份。Vivado 按文件范围执行，18:43 返回 `Program/Verify Operation successful`，退出码为 0。
+
+随后执行 `boot_hw_device` 从 Flash 重新配置。独立重开 JTAG 读得 `CONFIG_STATUS=0x109079FC`、DONE/EOS=1、`BOOT_STATUS=0x00000001`、`COR0=0x38163FE5`，FX3 bulk 系统 ID 为 `0x00010101`。此项完成软件触发的 Flash 启动验证。断电冷启动待现场操作。
+
+**六路 SRAM。** 以 3 MHz 将 `587426b` 的 SPIx4 BIT（SHA-256 `0ac71dc232c0d177ce6557167236e1c9902bde12fa3a61122b8b4671053454be`）加载至 SRAM，七项配置检查通过。首次控制读回为 `0x6668=1`、`0x66FC=15`。站号 1，19200 8N1，每通道七次 FC03 读取，超时 200 ms，最多重试一次，整轮配置 `0x662C=1000 ms`。仅使能 AI8。连续 486 条 schema3 上报严格依次为 CH1–CH6，共 81 轮，80 次 CH6→CH1。六路缓存末次数据、状态、时间戳及计数与上报匹配，CH7/8 缓存全零。
+
+| 实测 | CH1 完成间隔数 | p50 / p95 / max（ms） | 严格超过 1 秒 | 有效 / 分母 | 超时 / CRC / UART |
+|---|---:|---|---:|---:|---|
+| 八路 `f40b0ec`，通信分母取 CH1–CH6 | 78 | 1380.64523 / 1906.62278 / 2192.70994 | 76/78 | 437/470 | 28 / 1 / 4 |
+| 六路 `587426b` | 80 | 1000.49779 / 1618.97312 / 2167.13749 | 43/80 | 464/486 | 18 / 1 / 3 |
+
+六路各通道的完整通信有效/失败数依次为 76/5、78/3、74/7、78/3、78/3、80/1。通信失败率由基线的 33/470（7.02%）降至本次的 22/486（4.53%）。六路遍历和缓存通过，严格 1 秒完成的覆盖率为 37/80。两次现场采集窗口不同，通信有效计数仅评价完整快照交换，温度有效性另取仪表输入状态。
+
+六路采样结束后写回 87 个参数字，六次提交均成功。独立读回的 150+40 个参数字与原快照逐项相同。17 项控制均为 0，间隔 2 秒的相关采集和输出计数相同，已关闭 JTAG、FX3 并验证编程锁可释放。结束时 SRAM 运行六路 `587426b`，启动 Flash 为 `dab6d5d`。原始备份和日志仅保存在 422Laptop3 的 `D:/Project/Test/dab6_flash_20261129_1758/`，可核对 `image-proof.json`、`flash-layout.json`、`program.log`、`boot.log`、`post-boot.log`、`final-fx3.json`、`rounds.bin`、`compare.json`、`restore-actions.json` 和 `final-counts.json`。
