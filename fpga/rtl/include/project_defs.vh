@@ -63,6 +63,7 @@
 `define MSG_DILA_BLOCK          16'h1001
 `define MSG_SENSOR_TLV_RECORD   16'h1100
 `define MSG_GNSS_FDILINK_RAW    16'h1200
+`define MSG_GNSS_BT982_RAW      16'h1202
 `define MSG_TIME_SYNC_EVENT     16'h1201
 `define MSG_MOTOR_STATUS        16'h1300
 `define MSG_SYSTEM_STATUS       16'h1400
