@@ -169,3 +169,40 @@
 确认编程锁可用、无现场编程进程后，重新核对 build4 SHA-256 `bb7a14bbfad71ea7f0ead787b9cee27ae04a30966186969814b26ca684034882`。仅将同一编程脚本的 TCK 从 6 MHz 改为 3 MHz，并在打开目标前读回确认。13:53:41 受控 SRAM 恢复完成，七项配置检查通过，退出码 0。独立重开目标读得 `CONFIG_STATUS=0x109079FC`、内部及引脚 DONE=1、EOS=1、ILA 数为 0。FX3 bulk 读得 FPGA 系统 ID `0x00010101`。最终运行镜像为签核 build4。两次结果记录了 TCK 变化，单次成功不足以确定间歇性配置故障的原因。VREF、电源轨与负载瞬态均未测量。
 
 启动与系统 ID 确认后，按此前授权的停机快照恢复参数，包括双路 DLIA 自定义系数。共写回 87 个参数字，六次配置提交均返回 0。重新独立读取的 150 + 40 个字与两份快照逐项相同，`0x662C=1000 ms`。17 项使能均为 0，间隔 2 s 读取的双 WMS、DAC、ADC 及 AI8 相关计数持平。现场最终为停采、停输出状态。已关闭 JTAG/FX3 及复核编程锁可释放，全程仅编程 SRAM。可复核日志与参数读回在上述本机目录的 `recover-3m.log`、`final-3m.log`、`final-fx3.json`、`restore-actions.json`、`restored-counts.json`、`restored-config.json` 和 `restored-other.json`。
+
+## 2026-11-29 现场 CH1–CH6 自动轮询
+
+本次固件源提交 `587426b`，基线为 `f40b0ec`。现场确认使用 CH1–CH6，因此将自动扫描末通道改为 CH6。CH6 完成后按 `0x662C` 补足整轮剩余时间，再从 CH1 开始。每路完整读取七个 FC03 地址，最终错误上报后继续推进。显式 CH7 设温、CH8 参数读取与单通道选取仍按原始通道编号寻址。
+
+`tb_ai8_poll` 在 UART TX 和 DE 引脚解码了 91 个完整 FC03 请求，逐一校验站号、地址、数量、CRC 和停止位。两轮均依次读取 CH1–CH6 的七个地址，第 85–91 笔为第三轮 CH1。`tb_ai8_scan` 在快速事务模型中验证六路 schema3 标签、完成时间戳、缓存及成功/失败计数，注入 CH4 超时后仍推进至 CH5。扫描期间 CH7/8 缓存为空。CH6 结束后的间隙插入了 CH7 设温与 CH8 的 `0x0607` 参数读，两条命令完成后自动查询从 CH1 恢复。
+
+下表按 FPGA 100 MHz 时间戳计算相邻 CH1 **完成**间隔。p50 与 p95 采用最近秩定义，超出 1 s 表示间隔严格大于 100,000,000 tick。八路基线取 `f40b0ec` 的 1000 ms 原始采集，通信分母只取现场使用的 CH1–CH6，周期则保留当时八路调度的实测 CH1 间隔。基线实测及本轮计划的通信条件为 1 号站、19200 8N1、单次超时 200 ms、最多重试一次。
+
+| 固件与自动范围 | CH1 周期样本 | p50 / p95 / max (ms) | >1000 ms | CH1–CH6 有效/总数 | 超时 / CRC / UART |
+|---|---:|---|---:|---:|---|
+| `f40b0ec` 报告的八路实测 | 78 | 1380.64523 / 1906.62278 / 2192.70994 | 76/78 | 437/470 | 28 / 1 / 4 |
+| `587426b` 六路 | 0 | 待实测 | 待实测 | 0 条上报 | 待实测 |
+
+八路基线的 CH1–CH6 有效/失败依次为 74/5、72/7、71/7、73/5、74/4、73/5。此处“有效”指完整仪表通信快照，探头温度有效性须另看输入状态。
+
+### 六路签核与 SRAM 启动结果（截至北京时间 16:14）
+
+基线静态检查、公共 Vivado 检查及全量 119/119 项 XSim 通过。最终已布线设计 WNS/WHS 为 +0.056/+0.010 ns，TNS/THS 均为 0，脉宽裕量 +4.458 ns，项目 DRC、DAC/ADC 引脚时序及 CDC 基线/结构复核通过。输入清单复核无变化。原生 BIT、正式 SPIx4 BIT 均来自同一个 routed.dcp。
+
+| 本机工件 | SHA-256 |
+|---|---|
+| `build/full_build/routed.dcp` | `8426a92c39ad1e56d0aedf38b0fad22ce603fa9c3eaaaa3950acb8c66a73746f` |
+| `build/full_build/vapor_lidar_top.bit` | `a2a4ce59d4e44025f3a74b6879c46022483d4564ff2f7da2fa04562805e7beae` |
+| `spi/vapor_lidar_top_spi4.bit`（本次 SRAM 下载） | `0ac71dc232c0d177ce6557167236e1c9902bde12fa3a61122b8b4671053454be` |
+| `spi/vapor_lidar_top_spi4.mcs`（仅导出） | `df9dc40e4b859e1ec715a1964eae710c8de6eb30989310b910c88eff259b307f` |
+
+切换前单一 JTAG 器件为 `04A4E093`，`CONFIG_STATUS=0x109079FC`、DONE/EOS=1、M[2:0]=001，FX3 bulk 系统 ID `0x00010101`。17 项控制读回均为 0，间隔 2 s 读取的相关采集和输出计数持平。现场 150+40 个配置字已保存。
+
+| 3 MHz JTAG SRAM 操作 | 首个 Vivado 错误 / 退出码 | 独立重开 JTAG / FX3 |
+|---|---|---|
+| 16:10 六路 SPIx4 BIT | `Labtools 27-3165`，EOS LOW / 1 | `CONFIG_STATUS=0x1080190C`、DONE/EOS=0、`COR0=0x38163FE5`。FX3 EP0 有响应，bulk 系统 ID 读超时。 |
+| 16:13 签核恢复 build4，SHA-256 `bb7a14bbfad71ea7f0ead787b9cee27ae04a30966186969814b26ca684034882` | 同一脚本、目标、线速，`Labtools 27-3165`，EOS LOW / 1 | `CONFIG_STATUS=0x1080190C`、DONE/EOS=0、`COR0=0x38003FE5`。FX3 EP0 有响应，bulk 系统 ID 读超时。 |
+
+解析 BIT 配置包可见，六路原生 BIT 和恢复 build4 的 COR0/COR1 都是 `0x38003FE5/0x00400000`。六路 SPIx4 为 `0x38163FE5/0x00400000`，由项目既有 1.8 V、x4、32 位寻址、10.6 MHz 流程导出，MCS 载荷地址 `0x00000000–0x0167D0EB`。两个不同配置均出现 EOS LOW。现有读回无法定位启动失败的根因，VREF、电源轨和负载瞬态均未测量。
+
+截至本次独立读回，FPGA 用户镜像尚未启动，现场参数快照留存，恢复后的参数及输出状态无法经 bulk 复核。六路实板扫描、Flash 擦写与校验、自主启动及冷启动验收均待执行。编程锁已重新获取后释放，JTAG 和 FX3 句柄已关闭。现场下一步为保持拨码和接线，在停机条件下对主板主电源断电重上并记录 D8/DONE 指示。原始证据仅保存在 422Laptop3 的 `D:/Project/Test/ai8_six_20261129/`，其中 `six-sram.log`、`after-six-fail.log`、`recover-eight.log`、`recover-independent.log`、`recover-eight-fx3.json` 和 `bit-registers.json` 可交叉复核。
