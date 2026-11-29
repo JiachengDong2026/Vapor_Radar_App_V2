@@ -206,3 +206,14 @@
 解析 BIT 配置包可见，六路原生 BIT 和恢复 build4 的 COR0/COR1 都是 `0x38003FE5/0x00400000`。六路 SPIx4 为 `0x38163FE5/0x00400000`，由项目既有 1.8 V、x4、32 位寻址、10.6 MHz 流程导出，MCS 载荷地址 `0x00000000–0x0167D0EB`。两个不同配置均出现 EOS LOW。现有读回无法定位启动失败的根因，VREF、电源轨和负载瞬态均未测量。
 
 截至本次独立读回，FPGA 用户镜像尚未启动，现场参数快照留存，恢复后的参数及输出状态无法经 bulk 复核。六路实板扫描、Flash 擦写与校验、自主启动及冷启动验收均待执行。编程锁已重新获取后释放，JTAG 和 FX3 句柄已关闭。现场下一步为保持拨码和接线，在停机条件下对主板主电源断电重上并记录 D8/DONE 指示。原始证据仅保存在 422Laptop3 的 `D:/Project/Test/ai8_six_20261129/`，其中 `six-sram.log`、`after-six-fail.log`、`recover-eight.log`、`recover-independent.log`、`recover-eight-fx3.json` 和 `bit-registers.json` 可交叉复核。
+
+### 2026-11-29 16:24 JTAG 重插后的受控复验（北京时间）
+
+现场只确认了 JTAG 重插，主电源是否断电重上及 D8 状态均未知。16:21 首读时，本机未见其他编程或采集进程，编程锁可用，原 190 字参数快照保留。电缆上的唯一目标为 `xcku11p`，IDCODE `04A4E093`。对 SHA-256 `0ac71dc232c0d177ce6557167236e1c9902bde12fa3a61122b8b4671053454be` 的六路 SPIx4 BIT 执行一次 3 MHz JTAG SRAM 下载，16:24:02 Vivado 退出码为 1，首错为 `Labtools 27-3165`（EOS LOW）。
+
+| 独立读回 | CONFIG_STATUS | COR0 | BAD_PACKET_ERROR | DONE / EOS | FX3 |
+|---|---|---|---:|---|---|
+| 下载前 | `0x1080190C` | `0x38003FE5` | 0 | 0 / 0 | EP0 可读，bulk 系统 ID 无 ACK |
+| 下载后重新打开目标 | `0x3080190C` | `0x38163FE5` | 1 | 0 / 0 | EP0 可读，bulk 系统 ID 无 ACK |
+
+下载后 CRC_ERROR、IDCODE_ERROR、SECURITY_ERROR 均为 0。BAD_PACKET_ERROR 是本次新增的配置错误读数，尚不足以定位根因。VREF、电源轨和负载瞬态均未测量。此次六路有效采集 0 轮，未执行 Flash 擦写，运行参数与输出无法通过 bulk 复核。JTAG、FX3 均已关闭，重新获取并释放编程锁成功。下一步请现场保持启动拨码和接线，在停机条件下对主板主电源断电重上，记录 D8/DONE 上电时及随后稳定状态，先检查原 Flash 自主启动结果。原始日志在本机 `D:/Project/Test/ai8_six_20261129/` 的 `reseat-pre.log`、`reseat-six-sram.log`、`reseat-post.log` 以及 `reseat_1620/{pre,post}-fx3.json`。
