@@ -2,6 +2,8 @@
 import argparse
 from hashlib import sha256
 import json
+import os
+import tempfile
 from pathlib import Path
 import struct
 import sys
@@ -51,6 +53,53 @@ def intel_hex(path):
     return bytes(data)
 
 
+class VerifyHistory:
+    """Last write on this station; other hosts/JTAG require a site history check."""
+
+    def __init__(self, path, physical_board):
+        self.path = path
+        self.physical_board = physical_board
+
+    def store(self, value):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False, mode='w', encoding='utf-8') as f:
+            tmp = Path(f.name)
+            try:
+                json.dump(value, f)
+                f.flush()
+                os.fsync(f.fileno())
+            finally:
+                f.close()
+        try:
+            os.replace(tmp, self.path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    def begin_write(self):
+        self.store({'state': 'write_started'})
+
+    def verified(self, log):
+        self.store({'state': 'verified', 'log': str(log.resolve()), 'sha256': digest(log.read_bytes())})
+
+    def match(self, target):
+        try:
+            pointer = json.loads(self.path.read_bytes())
+            if pointer['state'] != 'verified':
+                return None
+            raw = checked(Path(pointer['log']), pointer['sha256'])
+            first, last = [json.loads(line) for line in raw.splitlines()]
+            expected = {k: target[k] for k in ('physical_board', 'board_path', 'target_start',
+                                                  'target_bytes', 'target_sha256', 'jedec')}
+            expected.update(verify_source='device_full_readback', verified_bytes=target['target_bytes'],
+                            readback_sha256=target['target_sha256'])
+            if (first['started_utc'] == last['started_utc'] and last['pass'] is True and
+                    all(last.get(k) == v for k, v in expected.items())):
+                return {'log': pointer['log'], 'sha256': pointer['sha256']}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        return None
+
+
 class Updater:
     def __init__(self, bus):
         self.bus = bus
@@ -91,21 +140,31 @@ class Updater:
         if active or not self.word(REG+8) & 8:
             raise RuntimeError(f'Outputs or acquisition active: {active}')
 
-    def run(self, payload, recovery, record, operator_key):
+    def run(self, payload, recovery, record, operator_key, history=None, unchanged=False):
         if not 0 < len(payload) <= SLOT or len(recovery) != SLOT:
             raise ValueError('Invalid target or recovery slot')
         length = (len(payload)+SECTOR-1)//SECTOR*SECTOR
         prep = time.perf_counter()
         self.quiet()
+        image = payload + recovery[len(payload):length]
+        record.update(target_start=0, target_bytes=length, target_sha256=digest(image), jedec=ID,
+                      sectors=length//SECTOR, board_path=self.bus.path.casefold(),
+                      physical_board=history.physical_board if history else None,
+                      last_sector_preserved=length-len(payload), programmed_bytes=0)
+        evidence = history.match(record) if history and unchanged else None
+        if evidence:
+            record.update(verify_source='prior_full_readback', prior_verify=evidence, verified_bytes=0)
+            self.seconds['prepare'] += time.perf_counter()-prep
+            print('Reused complete Verify from', evidence['log'], flush=True)
+            return
         # Check the identity of the live recovery image at both ends and verify
         # every byte that will survive the final erase. The full recovery MCS
         # and the board-specific last successful verify record supply rollback.
         for offset in sorted({0, SLOT-BLOCK, *range(len(payload)//BLOCK*BLOCK,length,BLOCK)}):
             if self.read_block(offset) != recovery[offset:offset+BLOCK]:
                 raise ValueError(f'Installed image differs at {offset:#x}; capture current slot first')
-        image = payload + recovery[len(payload):length]
-        record.update(target_bytes=length, target_sha256=digest(image), sectors=length//SECTOR,
-                      board_path=self.bus.path, last_sector_preserved=length-len(payload))
+        if history:
+            history.begin_write()
         self.bus.write(REG+20, length)
         self.bus.write(REG+96, struct.unpack('>8I', operator_key))
         deadline=time.monotonic()+2
@@ -140,6 +199,7 @@ class Updater:
         self.seconds['verify'] = time.perf_counter()-t
         record['readback_sha256'] = h.hexdigest()
         record['verified_bytes'] = length
+        record['verify_source'] = 'device_full_readback'
 
 
 def checked(path, expected):
@@ -161,6 +221,9 @@ def main(argv=None):
     u.add_argument('--installed-slot', type=Path, help='previous verified slot model for subsequent updates')
     u.add_argument('--installed-sha256', help='full-slot SHA-256 from previous successful update log')
     u.add_argument('--credential', type=Path,default=Path('D:/Project/Test/fx3_u2_credentials/operator.dpapi'))
+    u.add_argument('--physical-board', required=True, help='stable physical board inventory label from the handover')
+    u.add_argument('--unchanged-since-verify', action='store_true',
+                   help='site records establish same board, no overlapping writes/recovery or boot anomaly')
     u.add_argument('--board-path', required=True, help='interface path obtained from probe on this board')
     u.add_argument('--manifest-sha256',required=True,help='digest from reviewed release record')
     args=ap.parse_args(argv)
@@ -171,6 +234,10 @@ def main(argv=None):
     if args.command=='update':
         from operator_key import load
         operator_key=load(args.credential)
+        if not args.physical_board.strip():
+            raise ValueError('Empty physical board inventory label')
+        history=VerifyHistory(Path(os.environ['ProgramData'])/'VaporRadar'/'U2'/
+                              (digest(operator_key)+'.json'), args.physical_board.strip())
         manifest=json.loads(checked(args.manifest,args.manifest_sha256))
         if manifest['abi']!=ABI or manifest['jedec']!=ID or manifest['start']!=0 or manifest['compress'] is not True:
             raise ValueError('Incompatible release manifest')
@@ -207,7 +274,7 @@ def main(argv=None):
                 print(f'{a:#010x} {len(block)} bytes SHA256 {digest(block)}')
         if args.command=='update':
             updater.seconds['prepare']=time.perf_counter()-t
-            updater.run(payload,recovery,record,operator_key)
+            updater.run(payload,recovery,record,operator_key,history,args.unchanged_since_verify)
             slot=payload+recovery[len(payload):]
             with next_path.open('xb') as file:
                 file.write(slot)
@@ -217,11 +284,18 @@ def main(argv=None):
         if args.command=='update': record.update(error=repr(e), **{'pass':False})
         raise
     finally:
-        if bus is not None: bus.close()
-        if args.command=='update':
-            record['elapsed_s']=time.perf_counter()-t
-            if 'updater' in locals(): record['phase_s']=updater.seconds
-            log.write(json.dumps(record)+'\n'); log.close()
+        try:
+            if args.command=='update':
+                record['elapsed_s']=time.perf_counter()-t
+                if 'updater' in locals(): record['phase_s']=updater.seconds
+                with log:
+                    log.write(json.dumps(record)+'\n')
+                    log.flush()
+                    os.fsync(log.fileno())
+                if record.get('pass') and record.get('verify_source')=='device_full_readback':
+                    history.verified(args.log)
+        finally:
+            if bus is not None: bus.close()
 
 
 if __name__=='__main__':

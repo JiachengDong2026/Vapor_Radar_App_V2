@@ -35,8 +35,14 @@ Windows 凭据用当前操作者 Windows 帐户的 DPAPI 保护，默认位置�
 host\update_u2.cmd probe
 host\update_u2.cmd inspect --recovery-mcs D:\Project\Test\dab6_flash_20261129_1758\flash-preserved.mcs
 python host\u2_update\package_release.py QUALIFICATION_JSON EXPORT_LOG EXPORT_DIR --revision FULL_SOURCE_COMMIT
-host\update_u2.cmd update --board-path "PATH_FROM_PROBE" --manifest EXPORT_DIR\release.json --manifest-sha256 REVIEWED_DIGEST --factory-backup D:\Project\Test\dab6_flash_20261129_1758\flash-before.bin --recovery-mcs D:\Project\Test\dab6_flash_20261129_1758\flash-preserved.mcs --log NEW_RUN.jsonl
+host\update_u2.cmd update --physical-board BOARD_INVENTORY_LABEL --board-path "PATH_FROM_PROBE" --manifest EXPORT_DIR\release.json --manifest-sha256 REVIEWED_DIGEST --factory-backup D:\Project\Test\dab6_flash_20261129_1758\flash-before.bin --recovery-mcs D:\Project\Test\dab6_flash_20261129_1758\flash-preserved.mcs --log NEW_RUN.jsonl
 ```
+
+### 复用最近一次完整 Verify
+
+`--physical-board` 填现场资产标识。操作者查过该板的 USB 与 JTAG 写入记录，确认目标区自最近成功 Verify 后未再写入且启动正常时，加 `--unchanged-since-verify`。工具在持有独占 USB 句柄时读取 `%ProgramData%/VaporRadar/U2/` 中本机最近一次写入记录，核对原始日志 SHA-256、资产标识、接口路径、JEDEC ID、起点、扇区对齐长度及含保留尾部的完整目标摘要。原日志必须记录一次通过的全区读回、相同的读回摘要和足额的读回字节数。全部匹配时，`prior_verify` 引用原日志，本次 `verify_source=prior_full_readback`、`programmed_bytes=0`、`verified_bytes=0`。该分支在读 Flash 内容、解锁或发送擦写命令前返回。
+
+写入前先将本机记录置为在写。完整读回比对完成、日志落盘后才登记新的成功记录。中断、记录缺失、摘要不符或现场未确认外部写入历史时，按原流程检查可恢复数据，执行一次实际擦写及全目标读回，成功日志使用 `verify_source=device_full_readback`。交接时核实同板备份及当前槽模型，未知区先重新备份。
 
 ## 中断恢复
 
