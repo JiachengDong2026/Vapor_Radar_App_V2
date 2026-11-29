@@ -229,3 +229,9 @@
 | 3/3 | 16:39:27 | `0x1080190C` → `0x1080190C` | 0 → 0 | 0/0 → 0/0 |
 
 三次 Vivado 均报 `Labtools 27-3165`（EOS LOW），退出码均为 1。六次 FX3 检查的 EP0 均有响应，bulk 系统 ID 读取均超时（Windows 错误 121）。本轮启动成功 0/3，六路采集 0 轮，Flash 擦写 0 次。190 字参数快照已保留。JTAG 和 FX3 句柄已释放，结束后重新获取并释放了编程锁。下一步请现场保持启动拨码及接线，在停机条件下对主板断电重上并记录 D8/DONE 是否点亮并稳定，随后先读原 Flash 自主启动状态。原始证据见本机 `D:/Project/Test/ai8_six_20261129/three-0{1,2,3}-{pre,load,post}.log` 及 `three_1629/` 下的逐次独立读回。
+
+### 2026-11-29 17:25 恢复镜像启动与 FX3 枚举
+
+本机 `jtag_eos_20261129_170802/same_bit_3m.log` 记录的下载文件为 `D:/Project/FPGA_Programmer/versions/870364e37d6a4471570289e3a8518edd88a4af6f26da1b33833b5afb61c6adbb/vapor_lidar_top.bit`。实算 SHA-256 与目录名一致，配套 `qualification.json` 对应源提交 `dab6d5d`。成功脚本在打开目标前设置并读回 `TEST_TCK=3000000`，下载结束后立即及 1 秒后分别读得 `0x109079FC`，七项配置检查通过。`loopback.log` 中每档比较 512 个块，共 8 MiB，6 MHz 有 431 个块不匹配，3 MHz 有 0 个块不匹配。
+
+17:23 的桌面任务记录为 `mode=check`。该任务释放编程锁后，独立打开 JTAG，连续四次读回 `IDCODE=04A4E093`、`CONFIG_STATUS=0x109079FC`，内部 DONE、DONE 引脚和 EOS 均为 1。Windows 当前枚举到 Xilinx 下载电缆；WinUSB 启用的 `04B4:00F1` 接口数为 0，系统中两条 FX3 历史设备记录均为 `Unknown`。本次无法取得 bulk 系统 ID、控制状态和实际通道序列。运行镜像身份依据成功日志和文件散列，现场保留该运行状态及已有 190 字参数快照。六路实采 0 轮，Flash 擦写 0 次。需要现场将板侧 FX3 数据 USB 接回 422Laptop3，再核对停机读回。独立读回在本机 `D:/Project/Test/ai8_six_20261129/live1723-independent.log` 和 `live_1723/`。
