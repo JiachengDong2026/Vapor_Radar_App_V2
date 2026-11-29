@@ -45,7 +45,7 @@ module tb_ai8_scan;
         check_read('h6668,1);check_read('h6604,0);check_read('h66fc,15);
         wr('h662c,1);wr('h6604,1);
         for(round=0;round<2;round=round+1)begin
-            for(ch=1;ch<=8;ch=ch+1)begin
+            for(ch=1;ch<=6;ch=ch+1)begin
                 for(item=0;item<7;item=item+1)begin
                     wait(dut.core.state==2);@(negedge clk);
                     case(item)
@@ -53,7 +53,7 @@ module tb_ai8_scan;
                         3:expected='h360+ch-1;4:expected='h680+(ch-1)/2;
                         5:expected='h6c0+(ch-1)/2;6:expected='h851;
                     endcase
-                    if(dut.core.address!==expected)$fatal(1,"wrong CH%0d item%0d address",ch,item);
+                    if(dut.core.master.req_function !== 8'h03 || dut.core.address!==expected)$fatal(1,"wrong CH%0d item%0d address",ch,item);
                     value=item==4 ? (ch%2 ? (ch<=2 ? 'h0008 : 'h0108) : (ch<=2 ? 'h0800 : 'h0801)) : item==6 ? 'h0200 : ch*100+item;
                     response={240'd0,value[7:0],value[15:8]};
                     transport=(round==1 && ch==4)?1:0;done=1;
@@ -89,6 +89,11 @@ module tb_ai8_scan;
                 end
             end
         end
+        for(ch=7;ch<=8;ch=ch+1)begin
+            wr('h6698,ch);
+            check_read('h66a0,0);check_read('h66b0,0);check_read('h66b4,0);
+            check_read('h66b8,0);check_read('h66bc,0);
+        end
         // Commit during a poll: the queued target must survive until write and verify.
         wr('h666c,7);wr('h6650,321);wr('h6604,5);
         // Finish the current poll if the command has not reached a gap yet.
@@ -104,14 +109,23 @@ module tb_ai8_scan;
         @(negedge clk);response={240'd0,8'h41,8'h01};done=1;
         @(negedge clk);done=0;repeat(3)@(negedge clk);
         if(dut.confirmed_count!=1 || dut.last_readback!=321)$fatal(1,"set confirmation missing");
+        // Insert a CH8 parameter read in the same end-of-round gap.
+        wr('h6684,'h0607);wr('h6680,1);
+        wait(dut.core.state==8);
+        if(dut.core.selected_sp_address!=16'h0607 || dut.core.master.req_function!=3)
+            $fatal(1,"explicit parameter FC03 changed target");
+        @(negedge clk);response={240'd0,8'h34,8'h12};done=1;
+        @(negedge clk);done=0;repeat(3)@(negedge clk);
+        if(dut.param_count!=1 || dut.param_result!=0 || dut.param_readback!=16'h1234)
+            $fatal(1,"parameter read did not complete in CH6 gap");
         wait(dut.core.state==2);
-        if(dut.core.address!=0)$fatal(1,"command in CH8 gap lost round boundary");
+        if(dut.core.address!=0)$fatal(1,"command in CH6 gap lost round boundary");
         wr('h6604,0);wr('h6668,0);wr('h661c,8);wr('h6604,1);
         wait(dut.core.state==2);
         if(dut.core.address!=7)$fatal(1,"single-channel selection lost");
         wr('h6604,2);check_read('h6604,0);check_read('h6668,1);
         wr('h6668,1);check_read('h6668,1);
-        $display("TEST_PASS tb_ai8_scan eight real address sequences, isolated values/alarms/counts, failure progression, single-channel selection");$finish;
+        $display("TEST_PASS tb_ai8_scan six FC03 address sequences, isolated values/alarms/counts, failure progression, single-channel selection");$finish;
     end
     initial begin #10000000;$fatal(1,"watchdog");end
 endmodule

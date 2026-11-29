@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 // Pin-level slave: no DUT UART, CRC, or Modbus implementation is reused.
-module ai8_case #(parameter CH = 1, PARITY = 0, STOPS = 1, ADDR = 1, BAUD = 100000)(output reg finished);
+module ai8_case #(parameter CH = 1, PARITY = 0, STOPS = 1, ADDR = 1, BAUD = 100000, SCAN = 0)(output reg finished);
     localparam BIT_NS = 1000000000 / BAUD;
     reg clk = 0, rst_n = 0, rxd = 1, ready = 0;
     always #250 clk = ~clk;
@@ -12,7 +12,7 @@ module ai8_case #(parameter CH = 1, PARITY = 0, STOPS = 1, ADDR = 1, BAUD = 1000
     wire [3:0] error;
     wire [31:0] good, bad;
     wire [63:0] sample_ticks;
-    ai8_poll_compat #(.SYS_CLK_HZ(2000000), .BAUD_HZ(BAUD), .CHANNEL(CH), .SLAVE_ADDR(ADDR),
+    ai8_poll_compat #(.SYS_CLK_HZ(2000000), .BAUD_HZ(BAUD), .SCAN_ENABLE(SCAN), .CHANNEL(CH), .SLAVE_ADDR(ADDR),
         .PARITY_MODE(PARITY), .STOP_BITS(STOPS), .POLL_MS(1),
         .TIMEOUT_MS(5), .RETRY_LIMIT(1)) dut (
         .clk(clk), .rst_n(rst_n), .uart_rxd(rxd), .uart_txd(txd), .rs485_de(de),
@@ -37,14 +37,16 @@ module ai8_case #(parameter CH = 1, PARITY = 0, STOPS = 1, ADDR = 1, BAUD = 1000
         $fatal(1,"CH%0d high-baud request silence shorter than 1.75ms",CH);
     function [15:0] expected_address;
         input integer i;
+        integer expected_ch;
         begin
+            expected_ch = SCAN ? 1 + ((requests-1)/7)%6 : CH;
             case(i)
-                0: expected_address = CH-1;
-                1: expected_address = 16'h600+CH-1;
-                2: expected_address = 16'h480+CH-1;
-                3: expected_address = 16'h360+CH-1;
-                4: expected_address = 16'h680+(CH-1)/2;
-                5: expected_address = 16'h6c0+(CH-1)/2;
+                0: expected_address = expected_ch-1;
+                1: expected_address = 16'h600+expected_ch-1;
+                2: expected_address = 16'h480+expected_ch-1;
+                3: expected_address = 16'h360+expected_ch-1;
+                4: expected_address = 16'h680+(expected_ch-1)/2;
+                5: expected_address = 16'h6c0+(expected_ch-1)/2;
                 default: expected_address = 16'h851;
             endcase
         end
@@ -172,35 +174,47 @@ module ai8_case #(parameter CH = 1, PARITY = 0, STOPS = 1, ADDR = 1, BAUD = 1000
     initial begin
         finished=0;
         repeat(10) @(negedge clk); rst_n=1;
-        await_sample; check_success(1,0);
-        held=snapshot; count_before=requests;
-        repeat(10000) begin
-            @(negedge clk);
-            if(!valid || snapshot!==held || de || requests!=count_before) $fatal(1,"backpressure instability");
+        if (SCAN) begin
+            // Each group of seven decoded and CRC-checked pin frames is one channel.
+            for (count_before=1; count_before<=13; count_before=count_before+1) begin
+                await_sample;
+                if (!online || bad!=0 || good!=count_before || requests!=7*count_before)
+                    $fatal(1,"six-channel UART scan group %0d, frames %0d",count_before,requests);
+                if (count_before<13) consume;
+            end
+            $display("AI8_SCAN_UART_PASS 91 FC03 frames; CH1..6 twice then CH1");
+            finished=1;
+        end else begin
+            await_sample; check_success(1,0);
+            held=snapshot; count_before=requests;
+            repeat(10000) begin
+                @(negedge clk);
+                if(!valid || snapshot!==held || de || requests!=count_before) $fatal(1,"backpressure instability");
+            end
+            version=1; mode=1; count_before=requests; consume;
+            await_sample; check_failure(2,1);
+            if(requests-count_before!=4) $fatal(1,"CRC retry count incorrect");
+            mode=2; count_before=requests; consume;
+            await_sample; check_failure(1,2);
+            if(requests-count_before!=3) $fatal(1,"timeout retry count incorrect");
+            mode=3; count_before=requests; consume;
+            await_sample; check_failure(4,3);
+            if(requests-count_before!=6) $fatal(1,"exception should not retry");
+            mode=6; count_before=requests; consume;
+            await_sample; check_failure(5,4);
+            if(requests-count_before!=4) $fatal(1,"invalid frame gap retry count incorrect");
+            mode=5; consume; await_sample; check_success(2,4);
+            mode=4; count_before=requests; consume;
+            await_sample; check_success(3,4);
+            if(requests-count_before!=8) $fatal(1,"transient CRC recovery retry missing");
+            mode=0; consume; await_sample; check_success(4,4);
+            // Reset a held snapshot. No request may survive reset; the next poll recovers.
+            rst_n=0; repeat(10) @(negedge clk);
+            if(valid || online || good || bad || pv || sp || sample_ticks || de || txd!==1) $fatal(1,"reset outputs");
+            rst_n=1; await_sample; check_success(1,0);
+            $display("AI8_CASE_PASS CH=%0d address=%0d parity=%0d stops=%0d requests=%0d",CH,ADDR,PARITY,STOPS,requests);
+            finished=1;
         end
-        version=1; mode=1; count_before=requests; consume;
-        await_sample; check_failure(2,1);
-        if(requests-count_before!=4) $fatal(1,"CRC retry count incorrect");
-        mode=2; count_before=requests; consume;
-        await_sample; check_failure(1,2);
-        if(requests-count_before!=3) $fatal(1,"timeout retry count incorrect");
-        mode=3; count_before=requests; consume;
-        await_sample; check_failure(4,3);
-        if(requests-count_before!=6) $fatal(1,"exception should not retry");
-        mode=6; count_before=requests; consume;
-        await_sample; check_failure(5,4);
-        if(requests-count_before!=4) $fatal(1,"invalid frame gap retry count incorrect");
-        mode=5; consume; await_sample; check_success(2,4);
-        mode=4; count_before=requests; consume;
-        await_sample; check_success(3,4);
-        if(requests-count_before!=8) $fatal(1,"transient CRC recovery retry missing");
-        mode=0; consume; await_sample; check_success(4,4);
-        // Reset a held snapshot. No request may survive reset; the next poll recovers.
-        rst_n=0; repeat(10) @(negedge clk);
-        if(valid || online || good || bad || pv || sp || sample_ticks || de || txd!==1) $fatal(1,"reset outputs");
-        rst_n=1; await_sample; check_success(1,0);
-        $display("AI8_CASE_PASS CH=%0d address=%0d parity=%0d stops=%0d requests=%0d",CH,ADDR,PARITY,STOPS,requests);
-        finished=1;
     end
 endmodule
 
@@ -233,7 +247,8 @@ module invalid_case #(parameter ADDR=0, CH=1, PARITY=0, STOPS=1)(output reg fini
 endmodule
 
 module tb_ai8_poll;
-    wire odd_done, even_done, boundary_done;
+    wire odd_done, even_done, boundary_done, scan_done;
+    ai8_case #(.SCAN(1)) auto_scan(scan_done);
     wire [6:0] invalid_done;
     ai8_case #(.CH(1)) odd_channel(odd_done);
     ai8_case #(.CH(2), .PARITY(1), .STOPS(2)) even_channel(even_done);
@@ -246,9 +261,9 @@ module tb_ai8_poll;
     invalid_case #(.ADDR(1),.STOPS(0)) bad_stop_zero(invalid_done[5]);
     invalid_case #(.ADDR(1),.STOPS(3)) bad_stop_high(invalid_done[6]);
     initial begin
-        wait(odd_done && even_done && boundary_done && (&invalid_done));
+        wait(scan_done && odd_done && even_done && boundary_done && (&invalid_done));
         $display("AI8_POLL_ALL_TESTS_PASS");
         $display("TEST_PASS tb_ai8_poll"); $finish;
     end
-    initial begin #500000000; $fatal(1,"test watchdog expired"); end
+    initial begin #1000000000; $fatal(1,"test watchdog expired"); end
 endmodule

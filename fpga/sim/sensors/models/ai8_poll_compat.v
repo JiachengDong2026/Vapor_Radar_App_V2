@@ -11,7 +11,8 @@ module ai8_poll_compat #(
     parameter integer STOP_BITS = 1,
     parameter integer POLL_MS = 1000,
     parameter integer TIMEOUT_MS = 200,
-    parameter integer RETRY_LIMIT = 1
+    parameter integer RETRY_LIMIT = 1,
+    parameter SCAN_ENABLE = 1'b0
 )(
     input wire clk, input wire rst_n, input wire uart_rxd,
     output wire uart_txd, output wire rs485_de,
@@ -30,7 +31,7 @@ module ai8_poll_compat #(
     output wire [15:0] set_requested, output wire [15:0] set_readback
 );
  ai8_poll_core #(.SYS_CLK_HZ(SYS_CLK_HZ)) dut(
- .enable(1'b1),.baud_hz(BAUD_HZ),.slave_addr(SLAVE_ADDR[7:0]),.channel(CHANNEL[7:0]),.scan_enable(1'b0),.set_channel(CHANNEL[7:0]),.sample_channel(),
+ .enable(1'b1),.baud_hz(BAUD_HZ),.slave_addr(SLAVE_ADDR[7:0]),.channel(CHANNEL[7:0]),.scan_enable(SCAN_ENABLE),.set_channel(CHANNEL[7:0]),.sample_channel(),
  .parity_mode(PARITY_MODE[1:0]),.stop_bits(STOP_BITS[1:0]),.retry_limit(RETRY_LIMIT[1:0]),
  .timeout_ms(TIMEOUT_MS[15:0]),.poll_interval_ms(POLL_MS),.bus_request(),.bus_busy(),.bus_grant(1'b1),
  .clk(clk),

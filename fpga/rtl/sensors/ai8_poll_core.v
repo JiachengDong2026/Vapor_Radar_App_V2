@@ -40,6 +40,7 @@ module ai8_poll_core #(
     reg [3:0] state;
     reg command_parameter, command_write, resume_gap;
     reg [15:0] command_address;
+    localparam [7:0] AUTO_LAST_CHANNEL = 8'd6;
     reg [7:0] scan_channel, command_channel;
     wire [7:0] poll_channel = scan_enable ? scan_channel : channel;
     reg [2:0] item;
@@ -166,8 +167,8 @@ module ai8_poll_core #(
                     end
                 end
                 HOLD: if (sample_ready) begin sample_valid <= 0; state <= GAP; end
-                GAP: if ((!scan_enable || scan_channel == 8) ? gap_ms >= poll_interval_ms : 1'b1) begin
-                    if (scan_enable) scan_channel <= scan_channel == 8 ? 1 : scan_channel + 1'b1;
+                GAP: if ((!scan_enable || scan_channel == AUTO_LAST_CHANNEL) ? gap_ms >= poll_interval_ms : 1'b1) begin
+                    if (scan_enable) scan_channel <= scan_channel == AUTO_LAST_CHANNEL ? 1 : scan_channel + 1'b1;
                     state <= START;
                 end
                 WRITE_REQ: if (req_ready) state <= WRITE_RSP;
