@@ -123,3 +123,11 @@
 两份镜像在 FPGA 配置启动阶段出现相同结果。最终无可确认的运行镜像，原参数快照仍保存在本机，当前板上参数和输出无法经寄存器复核。本次加载仅使用 JTAG SRAM，已释放 JTAG、WinUSB。现场最小下一步为检查板端 JTAG 接头和主板供电，并观察配置时 D8（DONE）能否点亮。VREF、电源轨和负载瞬态均未实测。
 
 1 秒与 6 秒两组的 FC03 请求、应答和重试尚无本次 ILA 原始波形，停止位至 DE 释放、首个 RX 边沿、应答完成及超时截止间隔均待测。前次 schema3 记录仍是两种周期的实测依据，现有数据无法定位单笔超时的物理原因。上午原始日志位于 `D:/Project/Test/ai8_ila_20261129/resume_20261129_114346/`，分别见 `inventory.log`、`load.log`、`post.log`、`signed.log`、`final.log`、`final-fx3.json`。
+
+### 12:43–12:46 现场重新插拔后的重试
+
+422Laptop3 在开始时未发现活动的 Vivado、XSDB 或桌面编程进程，已取得桌面编程锁。复核 `ai8_final.bit`、`ai8_final.ltx` 和同次最终 DCP 的 SHA-256，均与配对清单一致。Vivado 在电缆 `13620207920cf6` 上识别唯一 `xcku11p_0`，IDCODE `04A4E093`。下载前 `CONFIG_STATUS=0x1080190C`，DONE/EOS 均为 0。
+
+本次向 SRAM 加载诊断 BIT 一次。12:45 Vivado 首错为 `ERROR: [Labtools 27-3165] End of startup status: LOW`，编程退出码为 **1**。独立重开目标后仍读到 `CONFIG_STATUS=0x1080190C`、DONE=0、EOS=0、INIT_B=1、CRC 错误位=0。FX3 `04B4:00F1` 的 EP0 返回 `GP01`，bulk 读 FPGA 系统 ID `0x0000` 等待约 4 秒后超时。JTAG 和 FX3 句柄已释放。最终无可确认的运行镜像，本次没有写入仪表或采集配置，1 秒与 6 秒 FC03 波形仍待取得。
+
+建议现场先用一条已知正常的 JTAG 线缆在同一板上作单变量对照。若仍出现相同结果，在配置期间同步测量 CON13 pin 2 的 VREF（相对板端 GND）及 DONE 波形。VREF、电源轨和负载瞬态均未实测。原始证据位于 `D:/Project/Test/ai8_ila_20261129/reseat_20261129_124247/`，包括 `hashes.txt`、`pre.log`、`load.log`、`load.exit`、`post.log` 和 `final-fx3.json`。
