@@ -1,5 +1,9 @@
 {
   "rtl": [
+    "rtl/maintenance/u2_key_check.v",
+    "rtl/maintenance/u2_spi_transfer.v",
+    "rtl/maintenance/u2_update_regs.v",
+    "rtl/maintenance/u2_startup_bridge.v",
     "rtl/control/action_controller.v",
     "rtl/adc/adc_cycle_framer.v",
     "rtl/control/cfg_bus_arbiter.v",

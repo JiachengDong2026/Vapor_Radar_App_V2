@@ -413,4 +413,9 @@
 `define REG_AI8_PARAM_READBACK   8'h90
 `define REG_AI8_PARAM_COUNT      8'h94
 
+// U2 maintenance ABI, system VLP register space.
+`define REG_U2_BASE 16'ha000
+`define REG_U2_DATA 16'ha800
+`define U2_API_SIGNATURE 32'h55325550
+`define U2_API_VERSION 32'h00010001
 `endif

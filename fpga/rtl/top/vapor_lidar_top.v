@@ -1242,6 +1242,18 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .module_present(module_present),
         .timeout_count(poll_timeouts)
     );
+    wire maintenance_valid, maintenance_ack, maintenance_error;
+    wire [31:0] maintenance_data;
+    wire maintenance_address=(master_addr[31:12]==20'h0000a);
+    wire [31:0] maintenance_address_word=master_addr[31:0];
+    assign master_valid[0]=maintenance_valid && !maintenance_address;
+    wire maintenance_quiet=!global_enable && !acquisition_running && !acquisition_requested &&
+        wms_running==0 && !motor_busy && !action_busy;
+    u2_startup_bridge #(.SIMULATION(SIMULATION)) u_maintenance(
+        .clk(sys_clk),.rst_n(rst_control_n),.quiet(maintenance_quiet),
+        .valid(maintenance_valid && maintenance_address),.wr(master_write[0]),
+        .addr(maintenance_address_word[15:0]),.wdata(master_wdata[31:0]),
+        .ready(maintenance_ack),.error(maintenance_error),.rdata(maintenance_data));
     cmd_decoder #(.ACTION_TIMEOUT(300000000)) u_decoder(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_control_n),
@@ -1261,15 +1273,15 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .action_args(action_args),
         .payload_read_word(payload_word),
         .payload_read_data(payload_data),
-        .cfg_valid(master_valid[0]),
+        .cfg_valid(maintenance_valid),
         .cfg_write(master_write[0]),
         .cfg_addr(master_addr[0 +: 32]),
         .cfg_wdata(master_wdata[0 +: 32]),
         .cfg_wstrb(master_wstrb[0 +: 4]),
-        .cfg_ready(master_ready[0]),
-        .cfg_error(master_error[0]),
-        .cfg_rdata(master_rdata[0 +: 32]),
-        .cfg_error_code(master_error_code[0 +: 4]),
+        .cfg_ready(maintenance_address ? maintenance_ack : master_ready[0]),
+        .cfg_error(maintenance_address ? maintenance_error : master_error[0]),
+        .cfg_rdata(maintenance_address ? maintenance_data : master_rdata[0 +: 32]),
+        .cfg_error_code(maintenance_address ? 4'd5 : master_error_code[0 +: 4]),
         .m_valid(response_valid),
         .m_ready(response_ready),
         .m_data(response_data),

@@ -9,6 +9,10 @@ if {[info exists ::env(VAPOR_BUILD_ROOT)]} {
 file mkdir $artifact_root
 set include_dirs [list "$root/rtl/include" "$root/rtl/adc" "$root/rtl/dila" "$root/sim/system/vectors"]
 set sources [list \
+    "$root/rtl/maintenance/u2_key_check.v" \
+    "$root/rtl/maintenance/u2_spi_transfer.v" \
+    "$root/rtl/maintenance/u2_update_regs.v" \
+    "$root/rtl/maintenance/u2_startup_bridge.v" \
     "$root/rtl/control/action_controller.v" \
     "$root/rtl/adc/adc_cycle_framer.v" \
     "$root/rtl/control/cfg_bus_arbiter.v" \
