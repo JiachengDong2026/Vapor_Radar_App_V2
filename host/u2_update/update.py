@@ -62,15 +62,13 @@ class VerifyHistory:
 
     def store(self, value):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False, mode='w', encoding='utf-8') as f:
-            tmp = Path(f.name)
-            try:
+        fd, name = tempfile.mkstemp(dir=self.path.parent)
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(value, f)
                 f.flush()
                 os.fsync(f.fileno())
-            finally:
-                f.close()
-        try:
             os.replace(tmp, self.path)
         finally:
             tmp.unlink(missing_ok=True)

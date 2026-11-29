@@ -26,6 +26,9 @@ def main():
         raise ValueError('Route, bus skew or source revision mismatch')
     native=Path(q['bit']).resolve(); checkpoint=native.with_name('routed.dcp')
     if digest(native.read_bytes())!=q['bit_sha256']: raise ValueError('Qualified BIT mismatch')
+    dcp_hash = digest(checkpoint.read_bytes())
+    if q.get('routed_dcp_sha256') != dcp_hash:
+        raise ValueError('Routed DCP differs from the recorded signoff hash')
     log=a.export_log.read_text(errors='replace').replace('\\','/').lower()
     if ('command: open_checkpoint '+checkpoint.as_posix().lower() not in log or
             'set_property bitstream.general.compress true' not in log or
@@ -38,7 +41,7 @@ def main():
             int.from_bytes(bits[hdr-4:hdr],'big')!=len(b) or bits[hdr:]!=b or intel_hex(mcs)!=b):
         raise ValueError('SPIx4 BIT/MCS/BIN content mismatch')
     doc=dict(revision=a.revision,abi=ABI,jedec=ID,start=0,compress=True,
-             qualified_bit_sha256=q['bit_sha256'],qualified_dcp_sha256=digest(checkpoint.read_bytes()),
+             qualified_bit_sha256=q['bit_sha256'],qualified_dcp_sha256=dcp_hash,
              bit_sha256=digest(bits),bin=binfile.name,bin_sha256=digest(b),mcs=mcs.name,
              mcs_sha256=digest(mcs.read_bytes()),bytes=len(b),qualification_sha256=digest(a.qualification.read_bytes()))
     path=folder/'release.json'
