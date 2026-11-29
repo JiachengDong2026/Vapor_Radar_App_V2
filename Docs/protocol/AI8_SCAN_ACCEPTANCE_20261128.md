@@ -95,3 +95,31 @@
 **仍需现场定位仪表通信失败。** 在相同接线下以逻辑分析仪同时抓取 RS485 收发方向控制和收/发数据，保留一次失败 FC03 前后的帧与间隔，再与当次通道、超时或 UART 错误对应。两组结果显示失败率随工况变化，现有帧不能区分从站迟答、线路问题或收发时序问题，尚无足以指定 RTL 修改的证据。
 
 原始证据目录为 `D:/Project/Test/ai8_boot_20261128/bypass_20261129_0026/`。镜像和首读见 `build4.log`、`build4-first.json`，BYPASS 见 `bypass_aligned.tcl`、`bypass_aligned.console`。两组原帧分别为 `rounds.bin`、`longrounds.bin`，同名 JSON 含各次命令、快照及缓存，`rounds-checked.json` 和 `longrounds-checked.json` 含逐路离线核对。兼容模式、原值写回及最终读回见 `extra.json`、`same-sp.json`、`final-state.json`。
+
+## 2026-11-29 AI8 总线时序诊断
+
+### 诊断前现场读回
+
+422Laptop3 通过电缆 `13620207920cf6` 读到唯一 `xcku11p_0`，IDCODE `04A4E093`，`CONFIG_STATUS=0x109079FC`，EOS、内部 DONE 和引脚 DONE 均为 1。与前次验收使用同一 FX3 实例 `04B4:00F1 / 5&5aad050&0&2`，GP01 和 bulk 寄存器读应答正常。Vivado 枚举到 0 个 ILA，`PROBES.FILE` 为空。签核 build4 的实现产物中也没有 ILA。配置状态和器件 ID 本身不能提供运行 BIT 的 SHA-256。
+
+02:04:33 停机复核时，全局、双 WMS、双 DAC、双 ADC、双 DLIA 和 AI8 的十个 CONTROL 都读为 `1`。随后间隔约 2 秒再次读取，两路 WMS 周期计数各增加 201，两路 DAC 写入计数各增加 1,003,788，两路 ADC 采样计数各增加 2,007,578，AI8 成功计数 `0x6644` 增加 7。以上读数表明该板当时仍在采集和输出。保存的现场记录位于 `D:/Project/Test/ai8_ila_20261129/`，包括 `inventory.log`、`stopped.json`、`idlecheck.json` 及 150 个参数和状态字的 `settings.json`。
+
+原理图第 14 页中 U55（SP3485EN）的低有效 `/RE` 与高有效 `DE` 接同一方向控制线。经 U65 电平转换后，FPGA 方向信号高为发送、低为接收。ILA 的接收探针位于 FPGA 的 RX 同步器后，A/B 差分电压及远端仪表引脚属板外观测点。
+
+现场授权 422Laptop3 接手后，复查发现双 DAC enable 已为 0，两路 ADC 样本及 AI8 计数仍在推进。保存现场参数后，经 FX3 向 SYSTEM 发 `STOP_ACQ`，掩码 `0x000300030003007F`，返回状态 0。两组 WMS、DAC、ADC、DLIA 和七路传感器 enable 均清零，电机 enable=0。随后将全局 `0x0004` 从 1 清零，重复两秒读回确认 WMS 周期、DAC 写入、ADC 采样及 AI8 成功/失败计数均持平。见 `authorized-pre-config.json`、`authorized-stop.json`、`stopped-confirm.json`、`stopped-config.json` 和 `stopped-other-config.json`。停机时两路 DLIA 使用自定义四阶滤波器，两路系数及其他现场参数已保存在快照中。
+
+### 11:43–11:50 诊断镜像签收与实板启动
+
+从 build4 综合检查点加入 14 个被动探针，ILA 采样时钟为 100 MHz，深度 4096，带存储限定。探针包含 TX、同步后的 RX、共用 DE、发送字节完成、RX 起始/有效/帧错、事务完成、低 32 位 tick、重试计数、RX 字节、事务错误、当前通道与事务状态。`capture.tcl` 保存了成功、超时、UART 错误三类完成触发（error=0/1/5，位置 2048）及边沿/事件采样设置。
+
+首版布线的 12 个保持端点未过时序。按项目流程修复后，最终建立裕量 +0.013 ns、保持裕量 +0.010 ns，287,773 条可布线网络全部完成，布线错误 0。同一最终 DCP 生成的 BIT 和 LTX 已逐端口核对。`D:/Project/Test/ai8_ila_20261129/ai8_final.pair.json` 记录 ILA UUID `FD07E2A3D4DE5A2F948AB1C486678AC0`、14 个网络的名称/位宽及产物散列。`ai8_final.bit` SHA-256 为 `2bb2330f761e2d24b6794acaf4f07c8f46d64e885bb3bb113dc600ca202f534a`，`ai8_final.ltx` 为 `69dfc9994a0bea269d33ca794fcdd3c59fcdd5dd3fabc5a0bcdab037df5fcf88`。
+
+| 北京时间 | 实板操作 | 实测结果 |
+|---|---|---|
+| 11:44 | 422Laptop3 读取 JTAG 和 USB | 电缆 `13620207920cf6`、`xcku11p_0`、IDCODE `04A4E093`。加载前 `CONFIG_STATUS=0x1080190C`，DONE/EOS 均为 0。WinUSB 枚举 `04B4:00F1`。 |
+| 11:46 | 向 SRAM 加载合格诊断 BIT | `Labtools 27-3165` 报 EOS LOW。随后 `CONFIG_STATUS=0x1080190C`，INIT_B=1、CRC 错误位=0、DONE/EOS=0。 |
+| 11:48–11:50 | 同一目标恢复签核 build4，随后只读核对 | 再次核实签核 SHA-256，再次出现 `27-3165`。最终 `CONFIG_STATUS=0x1080190C`，DONE/EOS=0。FX3 EP0 返回 `GP01`，读取 FPGA 系统 ID `0x0000` 等待约 4 秒后超时。 |
+
+两份镜像在 FPGA 配置启动阶段出现相同结果。最终无可确认的运行镜像，原参数快照仍保存在本机，当前板上参数和输出无法经寄存器复核。本次加载仅使用 JTAG SRAM，已释放 JTAG、WinUSB。现场最小下一步为检查板端 JTAG 接头和主板供电，并观察配置时 D8（DONE）能否点亮。VREF、电源轨和负载瞬态均未实测。
+
+1 秒与 6 秒两组的 FC03 请求、应答和重试尚无本次 ILA 原始波形，停止位至 DE 释放、首个 RX 边沿、应答完成及超时截止间隔均待测。前次 schema3 记录仍是两种周期的实测依据，现有数据无法定位单笔超时的物理原因。上午原始日志位于 `D:/Project/Test/ai8_ila_20261129/resume_20261129_114346/`，分别见 `inventory.log`、`load.log`、`post.log`、`signed.log`、`final.log`、`final-fx3.json`。
