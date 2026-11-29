@@ -3,7 +3,7 @@
 `include "project_defs.vh"
 `include "register_map.vh"
 `include "error_codes.vh"
-// SDFM300 streams on power-up. CONTROL gates local reception only; no device commands.
+// CONTROL gates local reception. DEVICE_COMMAND explicitly sends vendor start/stop.
 module sdfm300_uart #(
     parameter integer SYS_CLK_HZ=100_000_000,
     parameter integer FIFO_DEPTH=256
@@ -43,7 +43,45 @@ module sdfm300_uart #(
     end
     wire local_rst_n=rst_sys_n && !soft_reset;
     assign cfg_ready=cfg_valid && selected;
-    assign uart_txd=1'b1;
+    reg command_busy, command_sent, command_start;
+    reg [2:0] command_index;
+    reg [31:0] tx_command_count;
+    reg [7:0] tx_data;
+    wire tx_ready, tx_done;
+    wire tx_valid=command_busy && command_index<6;
+    always @* begin
+        case(command_index)
+            0: tx_data=8'h5a;
+            1: tx_data=8'h0a;
+            2: tx_data=8'h02;
+            3: tx_data=command_start ? 8'h02 : 8'h00;
+            4: tx_data=8'h00;
+            default: tx_data=command_start ? 8'hf1 : 8'hf3;
+        endcase
+    end
+    uart_tx #(.SYS_CLK_HZ(SYS_CLK_HZ)) u_tx(
+        .sys_clk(sys_clk),.rst_sys_n(local_rst_n),.enable(1'b1),.baud_hz(baud),
+        .data_bits(4'd8),.parity_mode(2'd0),.stop_bits(2'd1),
+        .byte_valid(tx_valid),.byte_ready(tx_ready),.byte_data(tx_data),
+        .txd(uart_txd),.busy(),.frame_done_pulse(tx_done));
+    always @(posedge sys_clk) begin
+        if(!local_rst_n) begin
+            command_busy<=0; command_sent<=0; command_start<=0;
+            command_index<=0; tx_command_count<=0;
+        end else begin
+            if(write_access && offset==`REG_SDFM300_DEVICE_COMMAND) begin
+                command_busy<=1; command_sent<=0;
+                command_start<=(cfg_wdata==`SDFM300_COMMAND_START);
+                command_index<=0;
+            end
+            if(tx_valid && tx_ready) command_index<=command_index+1'b1;
+            // Completion is the final stop bit, not the last byte handshake.
+            if(command_busy && command_index==6 && tx_done) begin
+                command_busy<=0; command_sent<=1;
+                tx_command_count<=tx_command_count+1'b1;
+            end
+        end
+    end
     wire rx_valid,rx_start,rx_error,rx_parity,rx_busy;
     wire [7:0] rx_data;
     uart_rx #(.SYS_CLK_HZ(SYS_CLK_HZ)) u_rx(
@@ -115,6 +153,7 @@ module sdfm300_uart #(
             `REG_OFS_STATUS: begin
                 cfg_rdata[`STATUS_BIT_ENABLED]=enabled;
                 cfg_rdata[`STATUS_BIT_READY]=1;
+                cfg_rdata[`STATUS_BIT_BUSY]=command_busy;
                 cfg_rdata[`STATUS_BIT_ONLINE]=online;
                 cfg_rdata[`STATUS_BIT_FIFO_AFULL]=fifo_afull;
                 cfg_rdata[`STATUS_BIT_OVERFLOW]=errors[`ERR_BIT_FIFO_OVERFLOW];
@@ -134,16 +173,28 @@ module sdfm300_uart #(
             8'h40: cfg_rdata=timeouts;
             8'h48: begin cfg_rdata=gap_ticks; writable=1; end
             8'h5c: cfg_rdata=formats;
+            `REG_SDFM300_DEVICE_COMMAND: writable=1;
+            `REG_SDFM300_COMMAND_STATUS: cfg_rdata={29'd0,command_start,command_sent,command_busy};
+            `REG_SDFM300_TX_COMMAND_COUNT: cfg_rdata=tx_command_count;
+            `REG_SDFM300_COMMAND_API: cfg_rdata=`SDFM300_COMMAND_API_VERSION;
             default: known=0;
         endcase
         merged=cfg_rdata;
         for(k=0;k<4;k=k+1) if(cfg_wstrb[k]) merged[k*8+:8]=cfg_wdata[k*8+:8];
         case(offset)
-            `REG_OFS_CONTROL: range_bad=(merged & 32'hfffffff4)!=0;
+            `REG_OFS_CONTROL: begin
+                range_bad=(merged & 32'hfffffff4)!=0;
+                busy_bad=command_busy && cfg_wstrb[0] && cfg_wdata[1];
+            end
             `REG_SDFM300_BAUD: begin
                 range_bad=!(merged==9600 || merged==19200 || merged==38400 || merged==115200 ||
                     merged==230400 || merged==256000 || merged==460800) || merged>SYS_CLK_HZ/16;
-                busy_bad=enabled;
+                busy_bad=enabled || command_busy;
+            end
+            `REG_SDFM300_DEVICE_COMMAND: begin
+                range_bad=cfg_wstrb!=4'hf ||
+                    (cfg_wdata!=`SDFM300_COMMAND_STOP && cfg_wdata!=`SDFM300_COMMAND_START);
+                busy_bad=command_busy;
             end
             8'h3c,8'h48: range_bad=merged==0;
             default: ;

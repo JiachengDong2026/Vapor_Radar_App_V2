@@ -37,8 +37,20 @@ module stream_arbiter #(parameter integer N=8)(
     output reg [63:0] grant_count,
     output wire [N-1:0] pending_mask
 );
+    function integer index_width;
+        input integer count;
+        integer value;
+        begin
+            index_width=1;
+            for(value=count-1;value>1;value=value>>1)index_width=index_width+1;
+        end
+    endfunction
+    localparam integer GRANT_WIDTH=index_width(N);
     reg active;
-    integer grant, rr_source, rr_class;
+    // A committed grant is always 0..N-1; the -1 sentinel belongs only to
+    // combinational selection, not to the registered stream mux index.
+    reg [GRANT_WIDTH-1:0] grant;
+    integer rr_source, rr_class;
     integer rr_priority [0:3];
     integer i,j,k,idx,selected,selected_class;
     reg [3:0] pending_classes;

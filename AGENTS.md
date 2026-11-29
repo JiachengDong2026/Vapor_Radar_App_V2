@@ -30,3 +30,7 @@ RTL 使用 Verilog-2001，保持 4 空格缩进和小写下划线模块名，文
 ## Documentation and Interface Changes
 
 修改公共 stream、寄存器、数据格式、时序语义或硬件管脚时，必须同步更新 `Docs/` 中的规范、头文件、testbench 和版本记录，确保文档、RTL 与验证环境保持一致。
+
+## Desktop BIT Delivery
+
+用户要求（2026-11-17）：每次交付新的下位机BIT，必须同步更新桌面一键烧录入口所用版本。使用`fpga/scripts/desktop_programmer/publish.py`，将已通过整机时序、路由及CDC复核的BIT和资格JSON发布到`D:/Project/FPGA_Programmer`，桌面入口为`FPGA_Program.cmd`。发布前核对BIT哈希，发布后执行`program.py --check`；未签核或失败构建不得覆盖当前版本。保留历史版本、previous.json及每次烧录日志。默认只加载SRAM，不写Flash；发布或烧录不包含激光/波形启用授权。详见`Docs/integration/DESKTOP_PROGRAMMER.md`。

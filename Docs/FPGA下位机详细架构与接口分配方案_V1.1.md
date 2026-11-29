@@ -169,7 +169,7 @@ flowchart LR
 | EPSILON2 GNSS/INS | RS422 + SYNC | **CON24 RS422** + **CON22 SYNC_IN SMA** | 见 3.4 | RX AM15；TX AN18；SYNC AP18 | `epsilon_rs422` + `time_sync_core` |
 | BMP390 MEMS | I²C | **CON11 Bank88 GPIO** | SCL=CON11-1；SDA=CON11-3；INT=CON11-2（可选） | AH13 / AJ13 / AN13 | `i2c_master` + `bmp390_driver` |
 | SHT45 MEMS | I²C | 与 BMP390 共用 **CON11** I²C 总线 | SCL=CON11-1；SDA=CON11-3；地址 0x44 | AH13 / AJ13 | `i2c_master` + `sht45_driver` |
-| SDFM300 测距雷达 | UART，设备逻辑电平待接线核对 | **CON21 单UART** | 设备TX→CON21-1；RX←CON21-2（恒高）；串口GND→CON21-4；9–36V独立供电，CON21-3不接设备 | RX AN14；TX AP14；接口EN AK16；AP13撤回 | `sdfm300_uart` |
+| SDFM300 测距雷达 | UART，设备逻辑电平待接线核对 | **CON21 单UART** | 设备TX→CON21-1；RX←CON21-2（设备启停命令）；串口GND→CON21-4；9–36V独立供电，CON21-3不接设备 | RX AN14；TX AP14；接口EN AK16；AP13撤回 | `sdfm300_uart` |
 | RD105 温控器 | TTL 串口（协议手册） | **CON11 GPIO 软件 UART** | FPGA TX=CON11-5；FPGA RX=CON11-7 | AM12 / AN12 | `rd105_uart` |
 | DM422 电机驱动器 | PUL/DIR/ENA | **CON11 GPIO** + 外置驱动/开漏级 | PUL=CON11-9；DIR=CON11-11；ENA=CON11-10 | AM11 / AN11 / AK12 | `stepper_ctrl` |
 
@@ -314,7 +314,7 @@ i2c_master
 
 ## 3.6 SDFM300 测距雷达
 
-设备独立9–36 V供电，5针线束，单UART默认460800/8N1；TX接CON21-1、串口GND接CON21-4，RX可接CON21-2，CON21-3不接设备。FPGA侧保留AN14 RX、AP14 TX、AK16接口EN及LVCMOS18转换侧约束，撤回AP13独立低频输入。设备逻辑电压需接线前核对。完整针脚及协议见[SDFM300接口](integration/sensors/SDFM300.md)。
+设备独立9–36 V供电，5针线束，单UART默认460800/8N1；TX接CON21-1、串口GND接CON21-4，RX接CON21-2以支持启停命令，CON21-3不接设备。FPGA侧保留AN14 RX、AP14 TX、AK16接口EN及LVCMOS18转换侧约束，撤回AP13独立低频输入。设备逻辑电压需接线前核对。完整针脚及协议见[SDFM300接口](integration/sensors/SDFM300.md)。
 
 ---
 

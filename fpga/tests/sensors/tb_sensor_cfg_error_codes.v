@@ -31,7 +31,7 @@ module tb_sensor_cfg_error_codes;
         repeat(10)@(negedge clk);rst=1;repeat(5)@(negedge clk);
         for(lane=0;lane<7;lane=lane+1)begin
             access(lane,0,8'h00,0,15,0);
-            access(lane,0,8'hfc,0,15,lane==6?0:5);access(lane,1,8'hfc,0,15,lane==6?6:5);
+            access(lane,0,8'hfc,0,15,lane>=5?0:5);access(lane,1,8'hfc,0,15,lane>=5?6:5);
             access(lane,0,8'h01,0,15,5);access(lane,1,8'h01,32'hffffffff,15,5);
             access(lane,1,8'h00,0,15,6);access(lane,1,8'h08,0,15,6);
             access(lane,1,8'h04,32'h10,15,7);
@@ -44,6 +44,9 @@ module tb_sensor_cfg_error_codes;
         access(3,1,8'h10,8'h75,15,7);access(3,1,8'h18,63,15,7);access(3,1,8'h1c,18,15,7);access(3,1,8'h20,1,15,7);access(3,1,8'h24,4,15,7);access(3,1,8'h38,1,15,7);
         access(4,1,8'h10,8'h44,15,6);access(4,1,8'h14,0,15,7);access(4,1,8'h18,3,15,7);access(4,1,8'h1c,7,15,7);access(4,1,8'h1c,2,15,7);
         access(5,1,8'h10,115199,15,7);access(5,1,8'h14,3,15,5);access(5,1,8'h18,5,15,5);access(5,1,8'h18,1,0,5);access(5,1,8'h3c,0,15,7);access(5,1,8'h4c,1001,15,5);
+        access(5,1,8'h60,1,15,7);access(5,1,8'h60,2,1,7);
+        access(5,0,8'h64,0,15,0);access(5,1,8'h64,0,15,6);
+        access(5,0,8'h68,0,15,0);access(5,1,8'h68,0,15,6);
         access(6,1,8'h18,1,15,7);access(6,1,8'h1c,9,15,7);access(6,1,8'h20,32'd25000001,15,7);access(6,1,8'h20,-32'sd400000001,15,7);access(6,1,8'h2c,0,15,7);
         // AI8 parameter address is readable; a disabled driver rejects commands as busy.
         access(6,0,8'h68,0,15,0);access(6,1,8'h68,1,15,0);

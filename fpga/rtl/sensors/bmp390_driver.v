@@ -163,7 +163,9 @@ module bmp390_driver #(
                     end
                     7:begin
                         if((response[6:5]&pwr[1:0])==pwr[1:0])begin op<=8;state<=ISSUE;end
-                        else if(elapsed_ms>interval_ms+((32'd5000<<odr)/1000)+200)begin
+                        // Accepted ODR is 0..17, so 5000*2^ODR fits U32 and
+                        // division by 1000 is exactly 5*2^ODR.
+                        else if(elapsed_ms>interval_ms+(32'd5<<odr)+200)begin
                             errors[0]<=1;online<=0;state<=BOOT;op<=0;elapsed_ms<=0;end
                         else begin op<=7;state<=ISSUE;end
                     end

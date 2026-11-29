@@ -14,6 +14,7 @@ module dila_filter_precision_case #(
     reg [193:0] vectors[0:COUNT-1];
     reg [127:0] bypass_expected[0:15];
     integer n,first_count=0,second_count=0,final_count=0,score_mode=0,sat_count=0;
+    integer pipeline_stage,reference_cycles=0,product_cycles=0;
     reg [31:0] rd;
     dila_core #(.INPUT_RATE_HZ(RATE),.USE_CAPTURE_TAGS(1),.OUTPUT_FORMAT(1),.MAX_POINTS(512)) dut(
         .sys_clk(clk),.rst_sys_n(rst_n),.sample_valid(sample_valid),.sample_ready(sample_ready),
@@ -74,6 +75,11 @@ module dila_filter_precision_case #(
     endtask
 
     always @(posedge clk)if(rst_n)begin
+        if(dut.mix_input_valid)reference_cycles=reference_cycles+1;
+        if(dut.u_mix.valid_product)product_cycles=product_cycles+1;
+        if((dut.ref_valid || dut.mix_input_valid || dut.u_mix.valid_product || dut.mix_valid) &&
+           (dut.config_pipeline_idle || dut.boundary_fire || dut.apply_config || dut.scan_drained))
+            $fatal(1,"Reference/mixer transaction incorrectly treated as drained");
         if((dut.first_filter_busy || dut.first_filtered_valid) && dut.config_pipeline_idle)
             $fatal(1,"First section incorrectly excluded from pipeline idle");
         if(dut.first_filtered_valid && score_mode==1)begin
@@ -135,6 +141,25 @@ module dila_filter_precision_case #(
         send(100,32'd1000000,0);write_reg(8'h04,8);
         repeat(20)@(negedge clk);
         if(!dut.config_pipeline_idle || dut.filtered_valid || dut.first_filtered_valid)$fatal(1,"Clear left a pipeline transaction");
+        // Cancel at each reference/mixer stage, then check that no stale IQ or
+        // tag escapes into the filters. Use the real CONTROL clear, no forces.
+        for(pipeline_stage=0;pipeline_stage<4;pipeline_stage=pipeline_stage+1)begin
+            configure(5);
+            @(negedge clk);sample_data=32'h80000000;capture_tag=make_tag(999,32'h12345678);sample_valid=1;
+            @(posedge clk);if(!sample_ready)$fatal(1,"Clear test sample not accepted");
+            @(negedge clk);sample_valid=0;
+            repeat(pipeline_stage)@(negedge clk);
+            cfg_addr=32'h5004;cfg_wdata=8;cfg_valid=1;cfg_write=1;
+            @(posedge clk);if(!cfg_ready || cfg_error)$fatal(1,"Pipeline clear rejected");
+            @(negedge clk);cfg_valid=0;cfg_write=0;
+            repeat(24)begin
+                @(negedge clk);
+                if(dut.mix_input_valid || dut.mix_busy || dut.filtered_valid || dut.point_valid)
+                    $fatal(1,"Cancelled pipeline sample escaped stage=%0d",pipeline_stage);
+            end
+            if(!dut.config_pipeline_idle)$fatal(1,"Pipeline not idle after clear");
+        end
+        if(reference_cycles<COUNT || product_cycles<COUNT)$fatal(1,"Pipeline stages not exercised");
         $display("FILTER_BYPASS_RESET_TAG_PASS RATE=%0d",RATE);done=1;
     end
 endmodule
