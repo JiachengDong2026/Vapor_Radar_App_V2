@@ -34,3 +34,13 @@ RTL 使用 Verilog-2001，保持 4 空格缩进和小写下划线模块名，文
 ## Desktop BIT Delivery
 
 用户要求（2026-11-17）：每次交付新的下位机BIT，必须同步更新桌面一键烧录入口所用版本。使用`fpga/scripts/desktop_programmer/publish.py`，将已通过整机时序、路由及CDC复核的BIT和资格JSON发布到`D:/Project/FPGA_Programmer`，桌面入口为`FPGA_Program.cmd`。发布前核对BIT哈希，发布后执行`program.py --check`；未签核或失败构建不得覆盖当前版本。保留历史版本、previous.json及每次烧录日志。默认只加载SRAM，不写Flash；发布或烧录不包含激光/波形启用授权。详见`Docs/integration/DESKTOP_PROGRAMMER.md`。
+
+## 启动 Flash 更新
+
+明确要求固化到启动 Flash 时，本板的 U2（MT25QU256，32 MiB）默认复用同板备份并写入压缩的 SPIx4 启动镜像。桌面一键入口仍用于 SRAM 调试。
+
+1. 更新前核对板卡身份、JEDEC ID `20 BB 19`、启动分区、自上次校验后的写入记录，以及备份和已知可启动恢复镜像的 SHA-256。均吻合时跳过全片读回。首次编程前的全 `FF` 备份用于恢复空白状态，回滚到桌面版 `dab6d5d` 使用已校验的 `flash-preserved.mcs`。局部内容不确定时，先备份待覆盖区域及边界扇区。整片状态未知时重新做全片备份。
+2. 从本次交付版本的签核 `routed.dcp` 导出 SPIx4 启动镜像，将 `BITSTREAM.GENERAL.COMPRESS` 显式设为 `TRUE`，沿用已验收的其余启动参数。若 `fpga/scripts/export_flash_image.tcl` 默认值为 `FALSE`，在独立导出副本中覆盖该值。核对 MCS 地址、校验和与 BIN 载荷，记录散列。
+3. 本板使用 3 MHz JTAG，按镜像的实际地址范围对齐到 64 KiB 扇区，仅擦写目标扇区。用已核实的原内容补齐边界扇区，保留目标范围以外的数据。每次写后校验整个目标区。首次实板采用压缩镜像时记录擦写及校验实耗，并验证从 Flash 自主启动和主电源断电冷启动，读回 DONE/EOS 与启动状态。
+
+[备份复用、压缩导出及回滚预演记录](https://github.com/JiachengDong2026/Vapor_Radar_App_V2/blob/928ba09a4fe019607679f7689d51c309653623c0/Docs/protocol/DAB6_FLASH_UPDATE_TIMING_20261129.md)
