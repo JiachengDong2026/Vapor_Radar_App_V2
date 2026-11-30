@@ -8,7 +8,7 @@ Frozen public offsets and widths come directly from the read-only public `regist
 
 | Offset | Name | Access | Definition |
 |---|---|---|---|
-|00|ID_VERSION|RO|module ID[31:16], major=1[15:8], minor=3[7:0]|
+|00|ID_VERSION|RO|module ID[31:16], major=1[15:8], minor[7:0] = 4 (WMS), 3 (DAC)|
 |04|CONTROL|RW/strobe|bit0 enable; bit1 soft reset; bit2 commit; bit3 no-FIFO no-op; DAC only bit4 hardware clear; higher bits error|
 |08|STATUS|RO|bit0 enabled, bit1 ready, bit2 config pending, bit3 busy, bit4 online, bit6 WMS overrun, bit7 sticky error, bit8 time sync|
 |0C|ERROR|W1C|public CONFIG_RANGE bit4; WMS local UPDATE_OVERRUN bit8|
@@ -53,7 +53,7 @@ All RW waveform registers through +40 are shadow and apply together on commit. T
 |90|DISC_STATUS|RO|bit0 running after first PPS, bit1 current PPS qualification|
 |94|DISC_STEP|RO|active saw increment in Q0.32 turns per DAC sample|
 
-LAST_SCAN_TICK is captured from timestamp_now on scan_start. Read high/low/high and retry on high change if coherent access across a scan is required. Requested rate zero, rate above transport capacity, zero saw frequency, saw increment rounding to zero, or saw/sine above actual Nyquist cause commit error. Zero sine frequency is valid. Signed amplitudes/offset accept the full Q1.31 range; clipping is counted, not rejected.
+LAST_SCAN_TICK is captured from timestamp_now on scan_start. Read high/low/high and retry on high change if coherent access across a scan is required. Requested rate zero, rate above transport capacity, zero saw frequency, or saw/sine above actual Nyquist cause commit error. Zero sine frequency is valid. Signed amplitudes/offset accept the full Q1.31 range; clipping is counted, not rejected.
 
 In PPS mode the legacy LAST_SCAN_TICK above remains the DDS scheduling tick; use ACTUAL_START/END for the DAC window. New multiword registers are not latched: read only after busy clears, bracket the entire record with unchanged trigger/completion/abort counts and status. During busy, start/end may still belong to the previous scan. Counts wrap modulo 2^32 and clear on allowed WMS soft reset/global reset, not W1C. Soft reset restores mode=0 and clears waveform configuration.
 

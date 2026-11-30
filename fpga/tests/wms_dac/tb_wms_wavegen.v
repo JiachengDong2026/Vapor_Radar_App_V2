@@ -35,7 +35,7 @@ module tb_wms_wavegen;
             if(r!=6)$fatal(1,"VECTOR_FORMAT");amps[n/48]=a;samps[n/48]=b;offs[n/48]=o;
         end
         repeat(5)@(negedge clk);rst=1;repeat(3)@(negedge clk);
-        bus.read32('h2000,data);if(data!=='h00100103)$fatal(1,"ID");
+        bus.read32('h2000,data);if(data!=='h00100104)$fatal(1,"ID");
         for(n=0;n<=18;n=n+1)bus.read32('h2000+4*n,data);
         bus.outside('h10002000);bus.outside('h2100);
         bus.expect_error(0,'h2001,0);bus.expect_error(0,'h20fc,0);bus.expect_error(1,'h202c,1);bus.expect_error(1,'h2004,'h10);

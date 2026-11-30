@@ -36,6 +36,30 @@ module wms_wavegen #(
     reg [31:0] p_period,p_actual,p_saw_inc,p_sine_inc;
     reg [31:0] a_saw_ampl,a_offset,a_sine_ampl,a_phase,a_mode,a_period,a_actual,a_saw_inc,a_sine_inc;
     reg [31:0] saw_phase,sin_acc,timer;
+    // Both oscillators retain the remainder of the same exact time base.
+    localparam [63:0] DDS_MODULUS = SYS_CLK_HZ * 64'd1000;
+    function integer bit_width;
+        input [63:0] value;
+        begin
+            bit_width = 0;
+            while (value != 0) begin
+                bit_width = bit_width + 1;
+                value = value >> 1;
+            end
+        end
+    endfunction
+    localparam integer RW = bit_width(DDS_MODULUS);
+    localparam [RW-1:0] SINE_SEED = DDS_MODULUS / 2;
+    reg [RW-1:0] p_saw_rem, p_sine_rem, a_saw_rem, a_sine_rem;
+    reg [RW-1:0] saw_residue, sine_residue;
+    wire [RW-1:0] saw_next_residue, sine_next_residue;
+    wire [31:0] saw_step, sine_step;
+    wms_phase_step #(.W(RW), .MODULUS(DDS_MODULUS)) saw_fraction(
+        .clk(sys_clk), .residue(saw_residue), .increment(a_saw_inc), .fraction(a_saw_rem),
+        .next_residue(saw_next_residue), .next_step(saw_step));
+    wms_phase_step #(.W(RW), .MODULUS(DDS_MODULUS)) sine_fraction(
+        .clk(sys_clk), .residue(sine_residue), .increment(a_sine_inc), .fraction(a_sine_rem),
+        .next_residue(sine_next_residue), .next_step(sine_step));
     reg first_sample;
     reg [2:0] pipe;
     reg signed [31:0] saw_term,pipe_offset,pipe_saw_ampl,pipe_sine_ampl;
@@ -50,13 +74,13 @@ module wms_wavegen #(
     wire pps_controlled = pps_mode || disciplined;
     wire run=base_run && (!pps_controlled || burst_active || tracking);
     wire [31:0] disciplined_step;
-    wire discipline_accept;
+    wire discipline_accept, discipline_correcting;
     wms_pps_discipline #(.SYS_CLK_HZ(SYS_CLK_HZ)) discipline(
         .clk(sys_clk),.rst_n(rst_sys_n && !soft_reset),.tracking(tracking),
         .accept(discipline_accept),.tick(pps_tick[31:0]),.seq(pps_seq),
-        .phase(saw_phase),.period(a_period),.nominal(a_saw_inc),.step(disciplined_step));
+        .phase(saw_phase),.period(a_period),.nominal(a_saw_inc),.step(disciplined_step),.correcting(discipline_correcting));
     assign wms_running=pps_mode?(base_run || burst_busy):run;
-    wire [32:0] saw_advance={1'b0,saw_phase}+{1'b0,(disciplined ? disciplined_step : a_saw_inc)};
+    wire [32:0] saw_advance={1'b0,saw_phase}+{1'b0,(disciplined && discipline_correcting ? disciplined_step : saw_step)};
     wire hit=cfg_addr[31:8]==BASE_ADDR[31:8];
     wire [7:0] ofs=cfg_addr[7:0];
     reg known,writable;
@@ -88,7 +112,7 @@ module wms_wavegen #(
     always @* begin
         cfg_rdata=0; known=1; writable=0;
         case(ofs)
-            `REG_OFS_ID_VERSION:cfg_rdata={MODULE_ID,8'd1,8'd3};
+            `REG_OFS_ID_VERSION:cfg_rdata={MODULE_ID,`WMS_NUMERIC_REV};
             `REG_OFS_CONTROL:begin cfg_rdata={31'd0,ctl_enable};writable=1;end
             `REG_OFS_STATUS:begin
                 cfg_rdata[`STATUS_BIT_ENABLED]=ctl_enable;
@@ -174,6 +198,8 @@ module wms_wavegen #(
             p_saw_freq<=0;p_saw_ampl<=0;p_offset<=0;p_sine_freq<=0;p_sine_ampl<=0;p_phase<=0;p_rate<=0;p_mode<=0;
             p_period<=1000;p_actual<=0;p_saw_inc<=0;p_sine_inc<=0;
             a_saw_ampl<=0;a_offset<=0;a_sine_ampl<=0;a_phase<=0;a_mode<=1;a_period<=1000;a_actual<=0;a_saw_inc<=0;a_sine_inc<=0;
+            p_saw_rem<=0;p_sine_rem<=0;a_saw_rem<=0;a_sine_rem<=0;
+            saw_residue<=0;sine_residue<=SINE_SEED;
             saw_phase<=0;sin_acc<=0;timer<=0;first_sample<=1;
             pipe<=0;saw_term<=0;pipe_offset<=0;pipe_saw_ampl<=0;pipe_sine_ampl<=0;
             saw_product<=0;sine_product<=0;sum<=0;dac_sample<=0;dac_sample_valid<=0;
@@ -186,7 +212,7 @@ module wms_wavegen #(
                 if(!base_run || disabling)begin tracking<=0;idle_written<=0;end
                 if(sample_applied && !applied_window)begin idle_written<=1;idle_queued<=0;end
                 if(discipline_accept)begin
-                    if(!tracking)begin saw_phase<=0;sin_acc<=0;end
+                    if(!tracking)begin saw_phase<=0;sin_acc<=0;saw_residue<=0;sine_residue<=SINE_SEED;end
                     tracking<=1;trigger_count<=trigger_count+1'b1;
                     last_pps_seq<=pps_seq;last_pps_tick<=pps_tick;
                 end else if(pps_pulse && ctl_enable)begin
@@ -201,6 +227,7 @@ module wms_wavegen #(
                     else if(armed && !disabling)begin
                         burst_active<=1;burst_busy<=1;end_seen<=0;scan_aborted<=0;
                         idle_written<=0;first_sample<=1;timer<=0;saw_phase<=0;sin_acc<=0;
+                        saw_residue<=0;sine_residue<=SINE_SEED;
                         trigger_count<=trigger_count+1'b1;last_pps_seq<=pps_seq;last_pps_tick<=pps_tick;
                     end else missed_count<=missed_count+1'b1;
                 end
@@ -261,17 +288,17 @@ module wms_wavegen #(
                 2:begin div_num<=SYS_CLK_HZ;div_den<=p_period;div_start<=1;calc<=3;end
                 3:if(div_done)begin p_actual<=div_q[31:0];freq_period<={32'd0,p_saw_freq}*p_period;calc<=4;end
                 4:begin
-                    div_num<={freq_period,32'd0}+SYS_CLK_HZ*96'd500;
+                    div_num<={freq_period,32'd0};
                     div_den<=SYS_CLK_HZ*96'd1000;div_start<=1;calc<=5;
-                    if(freq_period*2>SYS_CLK_HZ*64'd1000)calc_error<=1;
+                    if(freq_period>SYS_CLK_HZ*64'd500)calc_error<=1;
                 end
-                5:if(div_done)begin p_saw_inc<=div_q[31:0];if(div_q==0)calc_error<=1;freq_period<={32'd0,p_sine_freq}*p_period;calc<=6;end
+                5:if(div_done)begin p_saw_inc<=div_q[31:0];p_saw_rem<=div_rem[RW-1:0];freq_period<={32'd0,p_sine_freq}*p_period;calc<=6;end
                 6:begin
-                    div_num<={freq_period,32'd0}+SYS_CLK_HZ*96'd500;
+                    div_num<={freq_period,32'd0};
                     div_den<=SYS_CLK_HZ*96'd1000;div_start<=1;calc<=7;
-                    if(freq_period*2>SYS_CLK_HZ*64'd1000)calc_error<=1;
+                    if(freq_period>SYS_CLK_HZ*64'd500)calc_error<=1;
                 end
-                7:if(div_done)begin p_sine_inc<=div_q[31:0];calc<=9;end
+                7:if(div_done)begin p_sine_inc<=div_q[31:0];p_sine_rem<=div_rem[RW-1:0];calc<=9;end
                 9:if(access && commit_req)begin calc<=0;if(!cfg_error)pending<=1;end
                 default:begin end
             endcase
@@ -282,7 +309,9 @@ module wms_wavegen #(
                 a_saw_ampl<=p_saw_ampl;a_offset<=p_offset;a_sine_ampl<=p_sine_ampl;
                 a_phase<=p_phase;a_mode<=p_mode;a_period<=p_period;a_actual<=p_actual;
                 active_100hz<=p_saw_freq==100000;a_saw_inc<=p_saw_inc;a_sine_inc<=p_sine_inc;
-                saw_phase<=0;if(p_mode[1] || !p_mode[0])sin_acc<=0;
+                a_saw_rem<=p_saw_rem;a_sine_rem<=p_sine_rem;
+                saw_phase<=0;saw_residue<=0;
+                if(p_mode[1] || !p_mode[0])begin sin_acc<=0;sine_residue<=SINE_SEED;end
                 pending<=0;configured<=1;config_changed<=1;first_sample<=1;timer<=0;
             end else if(pps_controlled && !tracking && !burst_active && !idle_written && !idle_queued &&
                         (base_run || burst_busy) && transport_ready && pipe==0 && !dac_sample_valid && dac_sample_ready)begin
@@ -303,13 +332,15 @@ module wms_wavegen #(
                         phase_valid<=1;
                         if(first_sample)begin
                             saw_term<=32'h80000000;saw_phase<=0;
-                            if(!a_mode[0])sin_acc<=0;
+                            saw_residue<=0;
+                            if(!a_mode[0])begin sin_acc<=0;sine_residue<=SINE_SEED;end
                             sine_phase<=(a_mode[0] ? sin_acc : 32'd0)+a_phase;
                             first_sample<=0;scan_start<=1;cycle_id<=cycle_id+1'b1;last_scan<=timestamp_now;
                         end else begin
                             saw_phase<=saw_advance[31:0];saw_term<=saw_advance[31:0]^32'h80000000;
-                            sin_acc<=sin_acc+a_sine_inc;
-                            sine_phase<=sin_acc+a_sine_inc+a_phase;
+                            saw_residue<=saw_next_residue;sine_residue<=sine_next_residue;
+                            sin_acc<=sin_acc+sine_step;
+                            sine_phase<=sin_acc+sine_step+a_phase;
                             if(saw_advance[32])begin scan_start<=1;cycle_id<=cycle_id+1'b1;last_scan<=timestamp_now;end
                         end
                         pipe_offset<=a_offset;pipe_saw_ampl<=a_saw_ampl;pipe_sine_ampl<=a_sine_ampl;

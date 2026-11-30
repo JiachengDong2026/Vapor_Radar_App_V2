@@ -19,7 +19,7 @@ module tb_wms_dac_dual;
         .code(code1),.control(),.clear_code(),.last_frame(),.frame_count(frames1));
     initial begin
         repeat(5)@(negedge clk);rst=1;repeat(1000)@(negedge clk);
-        bus.read32('h2100,data);if(data!=='h00110103)$fatal(1,"CHANNEL1_ID");
+        bus.read32('h2100,data);if(data!=='h00110104)$fatal(1,"CHANNEL1_ID");
         bus.outside('h10002000);bus.outside('h3200);
         bus.write32('h3004,1);bus.write32('h3104,1);
         bus.write32('h2014,0);bus.write32('h2020,0);bus.write32('h2018,'hc0000000);

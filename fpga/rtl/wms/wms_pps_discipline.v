@@ -4,7 +4,7 @@
 module wms_pps_discipline #(parameter integer SYS_CLK_HZ=100000000)(
     input wire clk,rst_n,tracking,accept,
     input wire [31:0] tick,seq,phase,period,nominal,
-    output wire [31:0] step
+    output wire correcting,output wire [31:0] step
 );
     reg have_edge,valid_step;
     reg [31:0] previous_tick,previous_seq,corrected,span,period_latched;
@@ -22,6 +22,7 @@ module wms_pps_discipline #(parameter integer SYS_CLK_HZ=100000000)(
     wire signed [31:0] phase_error=$signed(phase + guard_phase);
     wire signed [31:0] limited_error=phase_error>32'sh40000000 ? 32'sh40000000 :
         phase_error < -32'sh40000000 ? -32'sh40000000 : phase_error;
+    assign correcting=valid_step;
     assign step=valid_step ? corrected : nominal;
     wms_unsigned_divider #(.W(64)) ratio(.clk(clk),.rst_n(rst_n && tracking),
         .start(stage==3),.numerator(numerator),.denominator({32'd0,span}),

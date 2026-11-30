@@ -69,6 +69,7 @@
 `define STATUS_BIT_TIME_SYNC     8
 
 // WMS offsets.
+`define WMS_NUMERIC_REV             16'h0104  // Rational DDS, frequency registers in mHz
 `define REG_WMS_SAW_FREQ_MHZ        8'h10
 `define REG_WMS_SAW_AMPL_Q31        8'h14
 `define REG_WMS_SAW_OFFSET_Q31      8'h18
