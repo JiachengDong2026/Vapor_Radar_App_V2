@@ -1,8 +1,8 @@
 # 桌面一键烧录
 
-桌面双击`FPGA_Program.cmd`，先给板卡上电并连接JTAG，断开VaporView设备连接。终端显示固定版本和 SHA256，结束后保留窗口。校验 BIT 文件时按已读字节显示百分比。Vivado 启动、JTAG 连接及关闭 JTAG 会话时显示动态进度条和阶段用时。BIT 传输按相同 BIT、Vivado 路径和 JTAG 线缆的近期成功耗时中位数显示估算进度。估算进度上限为 95%，由 Vivado 确认传输完成后显示 100%。没有匹配记录时，传输显示动态进度条。板卡核验按已通过的寄存器检查项计数。
+桌面双击`FPGA_Program.cmd`，先给板卡上电并连接JTAG，断开VaporView设备连接。终端显示固定版本和 SHA256，结束后保留窗口。校验 BIT 文件时按已读字节显示百分比。Vivado 启动、JTAG 连接及关闭 JTAG 会话时显示动态进度条和阶段用时。BIT 传输按相同 BIT、Vivado 路径、JTAG 线缆和实际 JTAG 时钟的近期成功传输耗时中位数显示估算进度。估算进度上限为 95%，由 Vivado 确认传输完成后显示 100%。没有匹配记录时，传输显示动态进度条。板卡核验按已通过的寄存器检查项计数。
 
-仅将BIT加载到FPGA SRAM，掉电需重新加载，不写Flash、不主动开启任何波形或发送仪表命令。核对JTAG序列号13620207920cf6、xcku11p和IDCODE04A4E093后才能烧录；最后核验EOS、DONE及配置错误标志。十分钟超时会终止本次Vivado进程树；不停止其他Vivado实例。互斥文件锁阻止重复双击并发烧录。
+仅将BIT加载到FPGA SRAM，掉电需重新加载，不写Flash、不主动开启任何波形或发送仪表命令。Vivado 在打开目标前将 JTAG 时钟设为 3 MHz，打开后将实际读回值 `JTAG_TCK_HZ` 写入日志。只有读回 3000000 Hz 才继续。核对JTAG序列号13620207920cf6、xcku11p和IDCODE04A4E093后才能烧录；最后核验EOS、DONE及配置错误标志。十分钟超时会终止本次Vivado进程树；不停止其他Vivado实例。互斥文件锁阻止重复双击并发烧录。
 
 程序与当前版本清单位于`D:/Project/FPGA_Programmer`。`versions/<SHA256>/`保留BIT及资格记录，`current.json`原子更新，`previous.json`保留上次指向。每次运行记录在`logs/<时间>/`，包含session.log、Vivado日志和result.json，失败时把该目录交给维护者排查。
 
