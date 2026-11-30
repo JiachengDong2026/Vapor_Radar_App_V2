@@ -84,3 +84,11 @@ host\update_u2.cmd update --physical-board BOARD_INVENTORY_LABEL --board-path "P
 在 PowerShell 中，向 `.cmd` 转交包含 `&` 的设备路径时首次调用被拆成多段，在参数解析时退出。实板成功入口为直接调用 `python host/u2_update/update.py update`，逐个传入同一组参数。只读 `probe` 和 `inspect` 也可使用 `.cmd`。
 
 17:13:38 通过 `boot_hw_device` 从 U2 重配置，读回 `CONFIG_STATUS=0x109079FC`、`BOOT_STATUS=0x00000001`。随后系统 ID、维护 ABI 和 JEDEC 均通过。将唯一不同的参数 AI8 扫描模式 `0x6668` 从启动默认值 1 恢复为 0。17:14:29 复核 190/190 个参数与首装前一致，17 项控制及 10 项计数保持为零。已通知现场执行主电源冷启动。现场 JSONL 和已验证的槽备份位于 `D:/Project/Test/fx3_u2_20261129b/board/reseat1704-20261130/`。
+
+## 2026-11-30 主电源断电后的维护镜像冷启动验收
+
+现场确认主板已断电再上电，具体上电时分未报告。北京时间 17:23:49，422Laptop3 首次经 JTAG 读到 `IDCODE=04A4E093`、`CONFIG_STATUS=0x109079FC`，DONE 引脚和 EOS 均为 1。`BOOT_STATUS=0x00000001`，启动记录 0 有效，回退位和 CRC 错误位均为 0。结合首装时的完整目标区读回，本次物理冷启动通过。
+
+17:24:09–11，FX3 独占读取系统 ID `0x00010101` 和断电前快照的全部 190 个参数字。维护探测返回 ABI `0x00010001` 和 U2 JEDEC `20 BB 19`。冷启动首读与断电前有 189/190 个参数字相同，唯一差异为 AI8 扫描模式 `0x6668`，断电前为 0，冷启动为 1。
+
+在全局和 AI8 使能均为 0 时将 `0x6668` 写回 0。17:24:27 再次读回，190/190 个参数字逐项相同，17 项控制均为零，10 项计数间隔两秒均保持为零。JTAG 与 FX3 句柄已释放，上位机可重连。原始证据位于 422Laptop3 的 `D:/Project/Test/fx3_u2_20261129b/board/cold-u2-20261130/`，包括 `cold.log`、`initial.json`、`probe.txt` 和 `final.json`。
