@@ -70,6 +70,7 @@ module dila_core #(
     wire local_rst_n=rst_sys_n && !clear_fifo;
     wire [31:0] input_rate=USE_CAPTURE_TAGS?input_sample_rate_hz:INPUT_RATE_HZ;
     reg [31:0] merged;
+    wire output_queue_busy;
     wire [31:0] frame_level,frame_drops,frame_fragments;
     wire div_done,div_busy,phase_done,phase_busy;
     wire [31:0] div_result;
@@ -185,7 +186,7 @@ module dila_core #(
     wire burst_input=pps_mode && burst_open && !burst_close;
     // Readiness includes the previous frame's output handshake, so USB backpressure
     // can reject a later trigger but can never stretch the active analog scan.
-    assign scan_drained=!burst_open && !burst_close && config_pipeline_idle && frame_level==0 && !m_valid;
+    assign scan_drained=!burst_open && !burst_close && config_pipeline_idle && frame_level==0 && !output_queue_busy;
     assign trigger_ready=enable && !pending && scan_drained && active_rate_valid && mode_active[0];
     wire apply_config=config_boundary_request && config_pipeline_idle && commit_rate_valid;
     wire waiting_for_phase=disciplined && !sample_tag[192];
@@ -311,17 +312,25 @@ module dila_core #(
     assign config_pipeline_idle=!ref_valid && !(|ref_pipeline_valid) && !mix_busy && !filter_busy && !(|section_valid[4:1]) &&
         !magnitude_busy && !mag_valid && !direct_valid;
     assign output_queue_level=frame_level;
-    assign datapath_idle=!enable && !sample_valid && config_pipeline_idle && frame_level==0 && !m_valid && !flush_pending && !drain_pending && (!pps_mode || (!burst_open && !burst_close));
+    assign datapath_idle=!enable && !sample_valid && config_pipeline_idle && frame_level==0 && !output_queue_busy && !flush_pending && !drain_pending && (!pps_mode || (!burst_open && !burst_close));
     dila_magnitude u_magnitude(.clk(sys_clk),.rst_n(local_rst_n),.start(point_due && mode_active[1] && !magnitude_busy),
         .iq(filtered_iq),.tag(filtered_tag),.valid(mag_valid),.busy(magnitude_busy),.point(mag_data),.point_tag(mag_tag));
     wire boundary_fire=flush_pending && flush_timer==0 && !sample_valid && !ref_valid && !(|ref_pipeline_valid) && !mix_busy &&
         !filter_busy && !(|section_valid[4:1]) && !magnitude_busy && !point_valid;
+    wire frame_valid, frame_ready, frame_sof, frame_last;
+    wire [31:0] frame_data, frame_cycle, frame_flags;
+    wire [63:0] frame_timestamp;
     dila_block_framer #(.MAX_POINTS(MAX_POINTS),.OUTPUT_FORMAT(OUTPUT_FORMAT),.SOURCE_ID(SOURCE_ID)) u_frame(
         .clk(sys_clk),.rst_n(local_rst_n),.clear(clear_fifo),.point_valid(point_valid),.point_data(point_data),.point_tag(point_tag),
         .point_flags((|error_status?32'h10:0)|(cycle_partial?32'h20:0)),.output_rate(rate_actual),.fragment_points(frag_active),
         .boundary_valid(pps_mode?burst_boundary:boundary_fire),.boundary_cycle(pps_mode?(live_cycle+1'b1):flush_cycle),.boundary_partial(pps_mode?(burst_partial || (expected_per_cycle!=0 && input_count!=expected_per_cycle)):drain_pending),.drop_count(frame_drops),.last_fragment_count(frame_fragments),.level(frame_level),
-        .m_valid(m_valid),.m_ready(m_ready),.m_data(m_data),.m_keep(m_keep),.m_sof(m_sof),.m_last(m_last),
-        .m_source_id(m_source_id),.m_msg_id(m_msg_id),.m_timestamp(m_timestamp),.m_cycle_id(m_cycle_id),.m_flags(m_flags));
+        .m_valid(frame_valid),.m_ready(frame_ready),.m_data(frame_data),.m_keep(m_keep),.m_sof(frame_sof),.m_last(frame_last),
+        .m_source_id(m_source_id),.m_msg_id(m_msg_id),.m_timestamp(frame_timestamp),.m_cycle_id(frame_cycle),.m_flags(frame_flags));
+    dila_output_queue u_output_queue(.clk(sys_clk),.reset(!local_rst_n || clear_fifo),
+        .s_valid(frame_valid),.s_ready(frame_ready),.s_data(frame_data),.s_sof(frame_sof),.s_last(frame_last),
+        .s_metadata({frame_timestamp,frame_cycle,frame_flags}),
+        .m_valid(m_valid),.m_ready(m_ready),.m_data(m_data),.m_sof(m_sof),.m_last(m_last),
+        .m_metadata({m_timestamp,m_cycle_id,m_flags}),.busy(output_queue_busy));
     always @(posedge sys_clk or negedge rst_sys_n)begin
         if(!rst_sys_n)begin
             enable<=0;pending<=0;prepared<=0;calc_state<=0;div_start<=0;phase_start<=0;

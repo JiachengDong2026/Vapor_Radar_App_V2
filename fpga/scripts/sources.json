@@ -53,6 +53,7 @@
     "rtl/adc/adc_debug_uart.v",
     "rtl/adc/adc_spi_master.v",
     "rtl/adc/adc_stream_fanout.v",
+    "rtl/dila/dila_output_queue.v",
     "rtl/dila/dila_block_framer.v",
     "rtl/dila/dila_core.v",
     "rtl/dila/dila_lpf.v",

@@ -62,6 +62,7 @@ set sources [list \
     "$root/rtl/adc/adc_debug_uart.v" \
     "$root/rtl/adc/adc_spi_master.v" \
     "$root/rtl/adc/adc_stream_fanout.v" \
+    "$root/rtl/dila/dila_output_queue.v" \
     "$root/rtl/dila/dila_block_framer.v" \
     "$root/rtl/dila/dila_core.v" \
     "$root/rtl/dila/dila_lpf.v" \
