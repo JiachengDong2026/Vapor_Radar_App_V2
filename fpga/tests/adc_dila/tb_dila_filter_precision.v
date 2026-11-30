@@ -75,9 +75,9 @@ module dila_filter_precision_case #(
     endtask
 
     always @(posedge clk)if(rst_n)begin
-        if(dut.mix_input_valid)reference_cycles=reference_cycles+1;
+        if(dut.u_mix.in_valid)reference_cycles=reference_cycles+1;
         if(dut.u_mix.valid_product)product_cycles=product_cycles+1;
-        if((dut.ref_valid || dut.mix_input_valid || dut.u_mix.valid_product || dut.mix_valid) &&
+        if((dut.ref_valid || (|dut.ref_pipeline_valid) || dut.u_mix.valid_product || dut.mix_valid) &&
            (dut.config_pipeline_idle || dut.boundary_fire || dut.apply_config || dut.scan_drained))
             $fatal(1,"Reference/mixer transaction incorrectly treated as drained");
         if((dut.first_filter_busy || dut.first_filtered_valid) && dut.config_pipeline_idle)
@@ -154,7 +154,7 @@ module dila_filter_precision_case #(
             @(negedge clk);cfg_valid=0;cfg_write=0;
             repeat(24)begin
                 @(negedge clk);
-                if(dut.mix_input_valid || dut.mix_busy || dut.filtered_valid || dut.point_valid)
+                if((|dut.ref_pipeline_valid) || dut.mix_busy || dut.filtered_valid || dut.point_valid)
                     $fatal(1,"Cancelled pipeline sample escaped stage=%0d",pipeline_stage);
             end
             if(!dut.config_pipeline_idle)$fatal(1,"Pipeline not idle after clear");
