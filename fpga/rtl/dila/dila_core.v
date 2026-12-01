@@ -120,7 +120,7 @@ module dila_core #(
     always @*begin
         cfg_rdata=0;cfg_error=0;merged=0;
         if(hit && ofs>=8'h68 && ofs<=8'hDC)begin
-            cfg_rdata=coeff_shadow[coeff_word_index*32 +:32];
+            cfg_rdata=(!cfg_write && cfg_wstrb==0 && cfg_wdata==32'h4e565244) ? coeff_active[coeff_word_index*32 +:32] : coeff_shadow[coeff_word_index*32 +:32];
             if(cfg_write && (pending || cfg_wstrb!=4'hf || !order_write_seen || order_shadow==0))cfg_error=1;
         end else if(hit)case(ofs)
             8'h00:begin cfg_rdata={SOURCE_ID,16'h0101};cfg_error=cfg_write;end

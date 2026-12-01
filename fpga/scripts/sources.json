@@ -3,6 +3,8 @@
     "rtl/maintenance/u2_key_check.v",
     "rtl/maintenance/u2_spi_transfer.v",
     "rtl/maintenance/u2_update_regs.v",
+    "rtl/maintenance/nv_flash_records.v",
+    "rtl/maintenance/nv_parameters.v",
     "rtl/maintenance/u2_startup_bridge.v",
     "rtl/control/action_controller.v",
     "rtl/adc/adc_cycle_framer.v",

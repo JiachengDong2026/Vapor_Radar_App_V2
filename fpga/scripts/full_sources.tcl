@@ -12,6 +12,8 @@ set sources [list \
     "$root/rtl/maintenance/u2_key_check.v" \
     "$root/rtl/maintenance/u2_spi_transfer.v" \
     "$root/rtl/maintenance/u2_update_regs.v" \
+    "$root/rtl/maintenance/nv_flash_records.v" \
+    "$root/rtl/maintenance/nv_parameters.v" \
     "$root/rtl/maintenance/u2_startup_bridge.v" \
     "$root/rtl/control/action_controller.v" \
     "$root/rtl/adc/adc_cycle_framer.v" \

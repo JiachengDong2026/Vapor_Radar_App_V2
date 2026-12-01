@@ -6,7 +6,7 @@ module u2_update_regs #(parameter integer SLOT_BYTES=32'h01680000, DIV=8,
     POLL_LIMIT=1000000, parameter [255:0] KEY_HASH=0)(
     input wire clk, rst_n, quiet, eos,
     input wire valid, wr, input wire [15:0] addr, input wire [31:0] wdata,
-    output wire ready, error, output reg [31:0] rdata,
+    output wire maintenance_lock, ready, error, output reg [31:0] rdata,
     input wire miso, output wire sck, cs_n, mosi
 );
     // One USB block is eight 256-byte programs. Reads use one 2 KiB transaction.
@@ -28,6 +28,7 @@ module u2_update_regs #(parameter integer SLOT_BYTES=32'h01680000, DIV=8,
     u2_key_check u_check(.clk(clk),.rst_n(rst_n),.start(hash_start),
         .key_words(credential),.done(hash_done),.digest(hash_result));
     wire busy=state!=IDLE || checking;
+    assign maintenance_lock=busy || armed || permit || key_index!=0;
     wire [10:0] ix;
     wire [10:0] bi=opcode==PP4 ? {page,ix[7:0]} : ix;
     wire [8:0] wi=bi[10:2];
