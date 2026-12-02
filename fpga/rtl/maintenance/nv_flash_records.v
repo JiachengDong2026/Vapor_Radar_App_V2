@@ -1,14 +1,14 @@
 `default_nettype none
 // Each record owns an erase sector. Its CRC covers schema, generation and payload.
 // Publish only after reading the programmed bytes back, keeping the other copy intact.
-module nv_flash_records #(parameter DIV=8)(
+module nv_flash_records #(parameter DIV=8, ID_RETRY_TICKS=100000)(
     input wire clk,rst_n,start, input wire [1:0] command, // 0 boot, 1 last, 2 default, 3 load default
     input wire [7:0] word_index,input wire word_write,input wire [31:0] word_in,
     output wire [31:0] word_out,output reg done,failed,output reg [1:0] source,
     input wire miso,output wire cs_n,sck,mosi
 );
     localparam MAGIC=32'h56500101;
-    localparam IDLE=0,ISSUE=1,WAIT_SPI=2,CHOOSE=3,MAKE_CRC=4;
+    localparam IDLE=0,ISSUE=1,WAIT_SPI=2,CHOOSE=3,MAKE_CRC=4,WAIT_IDENT=5;
     localparam IDENT=0,SCAN=1,LOAD=2,ENABLE=3,STATUS=4,ERASE=5,PROGRAM=6,VERIFY=7,FLAGS=8;
     reg [2:0] state;
     reg [3:0] phase;
@@ -17,6 +17,7 @@ module nv_flash_records #(parameter DIV=8)(
     reg [31:0] generation[0:3];
     reg [31:0] signature,sequence_word,stored_crc,crc;
     reg [23:0] id;
+    reg [2:0] id_retries;
     reg [7:0] status_byte;
     reg [20:0] polls;
     reg erased,issued,mismatch;
@@ -75,7 +76,7 @@ module nv_flash_records #(parameter DIV=8)(
             case(state)
                 IDLE:if(start)begin
                     cmd<=command;failed<=0;page<=0;slot<=0;crc<=32'hffffffff;mismatch<=0;polls<=0;
-                    if(command==0)begin good<=0;source<=0;issue(IDENT);end
+                    if(command==0)begin id_retries<=0;good<=0;source<=0;issue(IDENT);end
                     else if(id!=24'h20bb19)finish(1);
                     else if(command==3)state<=CHOOSE;
                     else begin
@@ -88,9 +89,15 @@ module nv_flash_records #(parameter DIV=8)(
                 MAKE_CRC:begin crc<=crc_byte(crc,tx);cursor<=cursor+1'b1;
                     if(cursor==1019)begin stored_crc<=~crc_byte(crc,tx);erased<=0;issued<=0;issue(FLAGS);end
                 end
+                // Startup can return FF on the first RDID. Release CS between probes.
+                WAIT_IDENT:if(polls==ID_RETRY_TICKS-1)begin polls<=0;issue(IDENT);end
+                    else polls<=polls+1'b1;
                 ISSUE:state<=WAIT_SPI;
                 WAIT_SPI:if(spi_done)case(phase)
-                    IDENT:if(id==24'h20bb19)issue(SCAN);else finish(1);
+                    IDENT:if(id==24'h20bb19)issue(SCAN);
+                        else if(id==24'hffffff && id_retries!=7)begin
+                            id_retries<=id_retries+1'b1;polls<=0;state<=WAIT_IDENT;
+                        end else finish(1);
                     SCAN:begin good[slot]<=valid_record;generation[slot]<=sequence_word;crc<=32'hffffffff;
                         if(slot==3)state<=CHOOSE;else begin slot<=slot+1'b1;issue(SCAN);end
                     end
