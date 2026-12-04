@@ -9,3 +9,5 @@ reports/
 *.img
 *.map
 *.exe
+!/releases/gp01/vapor_fx3.img
+!/releases/gp01/vapor_fx3_gp01_128k.bin

@@ -84,6 +84,7 @@ HMP、AI8 与 CON19 双设备仲裁恢复至同步前 `d2e2f8f` 的实现，保�
 - [上位机 VLP1 协议](Docs/protocol/FPGA_HOST_PROTOCOL_V1.0.md)
 - [本次正式集成离线验证记录](Docs/FORMAL_INTEGRATION_VALIDATION_20260923.md)
 - [动作控制与温度设置](Docs/integration/ACTION_CONTROLLER.md)
+- [FX3 GP01 固件下载、USB Boot 调试与 EEPROM 烧录](firmware/fx3/releases/gp01/README.md)
 - [FX3依赖、许可、构建](firmware/fx3/README.md)
 - [主机测试工具](host/README.md)
 
@@ -153,11 +154,11 @@ try {
 - BMP390复位默认0x76，实物为0x77：禁用时写0x6310=0x77并读回，再启用。主机六路计划包含此步骤。
 - AI8使用schema2、原始温度0.1摄氏度/LSB；ACTION17的value单位为微摄氏度。独立测试串口的ASCII SET指令不适用于完整USB系统。
 
-当前USB Boot需先加载FPGA BIT，再把配套GP01 IMG下载FX3 RAM。EEPROM扩容及冷启动仍待验证，不能把RAM成功写成EEPROM已通过。新比特流请按产物SHA256核对，防止选到独立工程或旧集成文件。
+USB Boot 调试时先加载 FPGA BIT，再把 GP01 IMG 下载至 FX3 RAM。128 KiB EEPROM 版本的历史启动验证见[下位机同步记录](Docs/MERGE_MANIFEST_20261004.md)。新比特流请按产物SHA256核对，防止选到独立工程或旧集成文件。
 
 ## 提交规则
 
-源代码、ROM/仿真向量、构建入口、简明验证报告及规范同步提交。FX3官方SDK/示例主体由使用者从本地合法安装的依赖重建，仓库仅保存项目自有增量和哈希，不盲目上传SDK或库。修改公共接口、管脚、消息格式或寄存器时，同步更新Docs、头文件与验证；遵循根AGENTS.md。
+源代码、ROM/仿真向量、构建入口、简明验证报告及规范同步提交。FX3官方SDK/示例主体由使用者从本地合法安装的依赖重建，仓库保存项目自有增量、来源哈希和已验证的 GP01 发布镜像。修改公共接口、管脚、消息格式或寄存器时，同步更新Docs、头文件与验证；遵循根AGENTS.md。
 
 
 2026-10-27 新增CON11双路LC TTL UART，接口与验证方法见 [LC双路UART](Docs/integration/LC_DUAL_UART_20261027.md)。两路默认禁用；当前提供可配置原始字节收发，厂家命令由上位机提供。
