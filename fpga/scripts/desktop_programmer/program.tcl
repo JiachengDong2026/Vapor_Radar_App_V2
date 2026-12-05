@@ -17,8 +17,14 @@ set code [catch {
         if {[file tail $target] eq $serial} {lappend matches $target}
     }
     if {[llength $matches]!=1} {error "Expected one cable serial $serial, found: [get_hw_targets]"}
-    current_hw_target [lindex $matches 0]
-    open_hw_target
+    set target [lindex $matches 0]
+    current_hw_target $target
+    set tck_hz 3000000
+    set_property PARAM.FREQUENCY $tck_hz $target
+    open_hw_target $target
+    set actual_tck_hz [get_property PARAM.FREQUENCY $target]
+    report_progress "JTAG_TCK_HZ=$actual_tck_hz"
+    if {$actual_tck_hz ne $tck_hz} {error "Expected JTAG TCK $tck_hz Hz, got $actual_tck_hz Hz"}
     set devices [get_hw_devices]
     if {[llength $devices]!=1} {error "Unexpected JTAG chain: $devices"}
     set dev [lindex $devices 0]

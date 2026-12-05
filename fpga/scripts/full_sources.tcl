@@ -9,6 +9,12 @@ if {[info exists ::env(VAPOR_BUILD_ROOT)]} {
 file mkdir $artifact_root
 set include_dirs [list "$root/rtl/include" "$root/rtl/adc" "$root/rtl/dila" "$root/sim/system/vectors"]
 set sources [list \
+    "$root/rtl/maintenance/u2_key_check.v" \
+    "$root/rtl/maintenance/u2_spi_transfer.v" \
+    "$root/rtl/maintenance/u2_update_regs.v" \
+    "$root/rtl/maintenance/nv_flash_records.v" \
+    "$root/rtl/maintenance/nv_parameters.v" \
+    "$root/rtl/maintenance/u2_startup_bridge.v" \
     "$root/rtl/control/action_controller.v" \
     "$root/rtl/adc/adc_cycle_framer.v" \
     "$root/rtl/control/cfg_bus_arbiter.v" \
@@ -58,6 +64,7 @@ set sources [list \
     "$root/rtl/adc/adc_debug_uart.v" \
     "$root/rtl/adc/adc_spi_master.v" \
     "$root/rtl/adc/adc_stream_fanout.v" \
+    "$root/rtl/dila/dila_output_queue.v" \
     "$root/rtl/dila/dila_block_framer.v" \
     "$root/rtl/dila/dila_core.v" \
     "$root/rtl/dila/dila_lpf.v" \
@@ -77,6 +84,7 @@ set sources [list \
     "$root/rtl/wms/wms_dac_dual.v" \
     "$root/rtl/wms/wms_unsigned_divider.v" \
     "$root/rtl/wms/wms_pps_discipline.v" \
+    "$root/rtl/wms/wms_phase_step.v" \
     "$root/rtl/wms/wms_wavegen.v" \
     "$root/rtl/sensors/ai8_modbus_rs485.v" \
     "$root/rtl/sensors/ai8_poll_core.v" \

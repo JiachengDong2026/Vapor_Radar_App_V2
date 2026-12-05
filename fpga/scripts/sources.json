@@ -1,5 +1,11 @@
 {
   "rtl": [
+    "rtl/maintenance/u2_key_check.v",
+    "rtl/maintenance/u2_spi_transfer.v",
+    "rtl/maintenance/u2_update_regs.v",
+    "rtl/maintenance/nv_flash_records.v",
+    "rtl/maintenance/nv_parameters.v",
+    "rtl/maintenance/u2_startup_bridge.v",
     "rtl/control/action_controller.v",
     "rtl/adc/adc_cycle_framer.v",
     "rtl/control/cfg_bus_arbiter.v",
@@ -49,6 +55,7 @@
     "rtl/adc/adc_debug_uart.v",
     "rtl/adc/adc_spi_master.v",
     "rtl/adc/adc_stream_fanout.v",
+    "rtl/dila/dila_output_queue.v",
     "rtl/dila/dila_block_framer.v",
     "rtl/dila/dila_core.v",
     "rtl/dila/dila_lpf.v",
@@ -67,6 +74,7 @@
     "rtl/wms/wms_dac_dual.v",
     "rtl/wms/wms_unsigned_divider.v",
     "rtl/wms/wms_pps_discipline.v",
+    "rtl/wms/wms_phase_step.v",
     "rtl/wms/wms_wavegen.v",
     "rtl/sensors/ai8_modbus_rs485.v",
     "rtl/sensors/ai8_poll_core.v",

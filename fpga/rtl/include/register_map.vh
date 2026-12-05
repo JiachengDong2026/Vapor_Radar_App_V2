@@ -69,6 +69,7 @@
 `define STATUS_BIT_TIME_SYNC     8
 
 // WMS offsets.
+`define WMS_NUMERIC_REV             16'h0104  // Rational DDS, frequency registers in mHz
 `define REG_WMS_SAW_FREQ_MHZ        8'h10
 `define REG_WMS_SAW_AMPL_Q31        8'h14
 `define REG_WMS_SAW_OFFSET_Q31      8'h18
@@ -413,4 +414,9 @@
 `define REG_AI8_PARAM_READBACK   8'h90
 `define REG_AI8_PARAM_COUNT      8'h94
 
+// U2 maintenance ABI, system VLP register space.
+`define REG_U2_BASE 16'ha000
+`define REG_U2_DATA 16'ha800
+`define U2_API_SIGNATURE 32'h55325550
+`define U2_API_VERSION 32'h00010001
 `endif

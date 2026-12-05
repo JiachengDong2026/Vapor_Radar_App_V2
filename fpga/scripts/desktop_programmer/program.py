@@ -17,6 +17,7 @@ import time
 
 
 BAR_WIDTH = 20
+JTAG_TCK = re.compile(r'^JTAG_TCK_HZ=([1-9][0-9]*)$', re.MULTILINE)
 VIVADO_TRANSFER_TIME = re.compile(
     r'^program_hw_devices: Time .*?elapsed = (\d+):(\d{2}):(\d{2})', re.MULTILINE)
 
@@ -32,7 +33,7 @@ def activity_bar(elapsed):
     return '[' + '-' * offset + '####' + '-' * (travel - offset) + ']'
 
 
-def estimate_transfer_seconds(log_root, manifest):
+def estimate_transfer_seconds(log_root, manifest, tck_hz):
     samples = []
     history = sorted(log_root.glob('*/result.json'), reverse=True)
     for result_file in history[:50]:
@@ -45,8 +46,17 @@ def estimate_transfer_seconds(log_root, manifest):
                     or command[0] != manifest['vivado'] or command[-1] != manifest['jtag_serial']):
                 continue
             duration = result.get('transfer_seconds')
-            if duration is None:
+            sample_hz = result.get('jtag_tck_hz')
+            if sample_hz is None or duration is None:
                 log = result_file.with_name('vivado.log').read_text(encoding='utf-8', errors='replace')
+                if sample_hz is None:
+                    # Runs before the JSON field may still have the readback in Vivado's log.
+                    clock = JTAG_TCK.search(log)
+                    if clock:
+                        sample_hz = int(clock[1])
+            if sample_hz != tck_hz:
+                continue
+            if duration is None:
                 match = VIVADO_TRANSFER_TIME.search(log)
                 if not match:
                     continue
@@ -161,7 +171,7 @@ def main():
                 say('PACKAGE_CHECK_PASS（未连接硬件）')
                 result['pass'] = True
                 return 0
-            transfer_estimate = estimate_transfer_seconds(root / 'logs', manifest)
+            transfer_estimate = None
             stages = {'START': '启动 Vivado', 'CONNECT': '连接 JTAG',
                       'TRANSFER': '传输 BIT', 'VERIFY': '核验板卡', 'CLOSE': '关闭 JTAG 会话'}
             stage = 'START'
@@ -230,7 +240,12 @@ def main():
                 now = time.monotonic()
                 if line:
                     record(line)
-                    if line.startswith('PROGRAM_STAGE '):
+                    clock = JTAG_TCK.fullmatch(line)
+                    if clock:
+                        tck_hz = int(clock[1])
+                        result['jtag_tck_hz'] = tck_hz
+                        transfer_estimate = estimate_transfer_seconds(root / 'logs', manifest, tck_hz)
+                    elif line.startswith('PROGRAM_STAGE '):
                         _, next_stage, *detail = line.split()
                         if next_stage == 'VERIFY':
                             verify_total = int(detail[0])
