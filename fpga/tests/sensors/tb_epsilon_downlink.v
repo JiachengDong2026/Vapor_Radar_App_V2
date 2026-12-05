@@ -26,6 +26,42 @@ module tb_epsilon_downlink;
     task wait_done;
         begin value=32'h10000;while(value[16])bus.read32('h624c,value);end
     endtask
+    task stage_ascii;
+        input [255:0] line;
+        input integer count;
+        integer k,b;
+        reg [31:0] word_data;
+        begin
+            bus.write32('h6244,count);
+            for(k=0;k<count;k=k+4)begin
+                word_data=0;
+                for(b=0;b<4 && k+b<count;b=b+1)
+                    word_data[b*8+:8]=line[(count-1-k-b)*8+:8];
+                bus.write32('h6268,word_data);
+            end
+        end
+    endtask
+    task send_ascii_reply;
+        input [255:0] line;
+        input integer count;
+        integer k;
+        begin
+            for(k=0;k<count;k=k+1)send_byte(line[(count-1-k)*8+:8]);
+        end
+    endtask
+    task check_ascii_reply;
+        input [255:0] line;
+        input integer count;
+        integer k;
+        begin
+            wait_done;if(value!==32'h20000)$fatal(1,"ASCII reply status %h",value);
+            bus.read32('h625c,value);if(value!==count)$fatal(1,"ASCII length %d expected %d",value,count);
+            for(k=0;k<count;k=k+1)begin
+                if(k%4==0)begin bus.write32('h6260,k);bus.read32('h6264,value);end
+                if(value[(k%4)*8+:8]!==line[(count-1-k)*8+:8])$fatal(1,"ASCII reply byte %d",k);
+            end
+        end
+    endtask
     task stage_rtcm;
         input corrupt;
         begin
@@ -53,6 +89,24 @@ module tb_epsilon_downlink;
         bus.read32('h625c,value);if(value!=5)$fatal(1,"EPSILON response length");
         bus.read32('h6264,value);if(value!='h0d4b4f23)$fatal(1,"EPSILON raw response");
         if(wire_bytes[0]!="#" || wire_bytes[6]!=10)$fatal(1,"EPSILON ASCII wire command");
+        stage_ascii({"#fparam get GPIO_2_FUNCTION",8'd13,8'd10},29);
+        base=tx_count;bus.write32('h6240,1);
+        // The peer may answer CR while the mailbox is still transmitting LF.
+        wait(tx_count==base+28);
+        send_ascii_reply({"GPIO_2_FUNCTION=1",8'd13,8'd10},19);
+        check_ascii_reply({"GPIO_2_FUNCTION=1",8'd13,8'd10},19);
+        stage_ascii({"#fparam get COMM_BAUD1",8'd10},23);
+        base=tx_count;bus.write32('h6240,1);wait(tx_count==base+23);#20000;
+        send_byte(8'hfc);send_byte("G");send_ascii_reply("COMM_BAUD1=8",12);
+        check_ascii_reply("COMM_BAUD1=8",12);
+        stage_ascii({"#fconfig",8'd13,8'd10},10);
+        base=tx_count;bus.write32('h6240,1);wait(tx_count==base+10);#20000;
+        send_byte("C");send_byte("*");send_byte("#");send_byte("O");send_byte("K");
+        check_ascii_reply("*#OK",4);
+        stage_ascii({"#fparam get GPIO_2_FUNCTION",8'd13,8'd10},29);
+        base=tx_count;bus.write32('h6240,1);wait(tx_count==base+29);#20000;
+        send_byte("#");send_byte("E");send_byte("R");send_byte("R");
+        check_ascii_reply("#ERR",4);
         bus.write32('h6274,1);bus.write32('h6278,100000);observe_secondary=1;
         stage_rtcm(0);base=tx_count;bus.write32('h6240,1);wait_done;
         if(value[7:0]!=0 || tx_count!=base+1029)$fatal(1,"RTCM full frame transmission %h %0d",value,tx_count-base);
@@ -73,5 +127,5 @@ module tb_epsilon_downlink;
         if(value[7:0]!=4 || tx_count!=base+1069)$fatal(1,"RTCM disable truncated a frame");
         $display("TEST_PASS tb_epsilon_downlink MAIN UART ASCII response, full 1029-byte RTCM CRC24Q, MAIN FDILink 0x73 five fragments/CRC8/CRC16, secondary UART, no partial/invalid TX, busy/disabled/size rejection, timeout");$finish;
     end
-    initial begin #900000000;$fatal(1,"EPSILON downlink timeout");end
+    initial begin #(64'd1300000000);$fatal(1,"EPSILON downlink timeout");end
 endmodule

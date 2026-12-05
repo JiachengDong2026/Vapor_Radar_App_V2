@@ -20,6 +20,9 @@ module epsilon_command_mailbox #(
     reg [31:0] index,rx_length,timer,quiet_timer,bytes_sent,completed,failed;
     reg [7:0] result;
     reg result_valid,tx_pending,reply_started,rx_overflow;
+    localparam [95:0] PARAM_GET_PREFIX="#fparam get ";
+    reg parameter_get;
+    reg [7:0] parameter_initial;
     reg [23:0] crc;
     reg [31:0] target,correction_baud,rtcm_bytes,fragment_start;
     reg [7:0] fragment_length,tx_sequence;
@@ -32,6 +35,8 @@ module epsilon_command_mailbox #(
     wire [7:0] offset=cfg_addr[7:0];
     wire tx_ready,tx_done,tx_busy,uart_line;
     wire [7:0] tx_byte=tx_words[index>>2] >> (8*index[1:0]);
+    wire reply_byte=rx_valid && (reply_started || rx_data=="#" || rx_data=="*" ||
+                                 (parameter_get && rx_data==parameter_initial));
     wire start=hit && cfg_write && !cfg_error && offset==8'h40 && cfg_wdata==1;
     assign cfg_ready=hit;
     assign busy=state!=IDLE;
@@ -135,6 +140,13 @@ module epsilon_command_mailbox #(
         end
         if(!hit)begin cfg_error=0;cfg_error_code=0;cfg_rdata=0;end
     end
+    task capture_reply;
+        begin
+            reply_started<=1;quiet_timer<=0;
+            if(rx_length<MAX_RX_BYTES)begin rx_bytes[rx_length]<=rx_data;rx_length<=rx_length+1'b1;end
+            else rx_overflow<=1;
+        end
+    endtask
     task finish;
         input [7:0] code;
         begin
@@ -147,6 +159,7 @@ module epsilon_command_mailbox #(
             state<=IDLE;length<=0;kind<=0;loaded<=0;timeout_ms<=2000;rx_index<=0;
             index<=0;rx_length<=0;timer<=0;quiet_timer<=0;bytes_sent<=0;completed<=0;failed<=0;
             result<=0;result_valid<=0;tx_pending<=0;reply_started<=0;rx_overflow<=0;crc<=0;
+            parameter_get<=0;parameter_initial<=0;
             target<=0;correction_baud<=115200;rtcm_bytes<=0;fragment_start<=0;
             fragment_length<=0;tx_sequence<=0;wire_index<=0;fragment_crc<=0;
         end else begin
@@ -164,6 +177,7 @@ module epsilon_command_mailbox #(
                 state<=CHECK;index<=0;crc<=0;result_valid<=0;result<=0;
                 rx_length<=0;rx_index<=0;timer<=0;quiet_timer<=0;
                 reply_started<=0;rx_overflow<=0;
+                parameter_get<=kind==0 && length>=14;
             end
             // Never truncate a transmitted byte on disable. Complete this
             // staged frame, then report cancellation; nothing is retried.
@@ -172,6 +186,9 @@ module epsilon_command_mailbox #(
                     if(!enable)finish(4);
                     else if(kind==0)begin
                         // ASCII commands must be a complete MAIN command line.
+                        if(index<12 && tx_byte!=PARAM_GET_PREFIX[(11-index[3:0])*8+:8])
+                            parameter_get<=0;
+                        if(index==12)parameter_initial<=tx_byte;
                         if(tx_words[0][7:0]!="#" || length<3)finish(7);
                         else if(index==length-1)begin
                             if(tx_byte!=10)finish(7);else begin state<=SEND;index<=0;end
@@ -194,6 +211,8 @@ module epsilon_command_mailbox #(
                     end
                 end
                 SEND:begin
+                    // A peer can answer CR before the final LF finishes on TX.
+                    if(enable && parameter_get && send_last && reply_byte)capture_reply;
                     if(tx_ready && !tx_pending)tx_pending<=1;
                     if(tx_done && tx_pending)begin
                         tx_pending<=0;bytes_sent<=bytes_sent+1'b1;
@@ -222,11 +241,8 @@ module epsilon_command_mailbox #(
                     else if(reply_started && quiet_timer>=SYS_CLK_HZ/20)finish(rx_overflow?8'd2:8'd0);
                     else begin
                         timer<=timer+1'b1;
-                        if(rx_valid && (reply_started || rx_data=="#" || rx_data=="*"))begin
-                            reply_started<=1;quiet_timer<=0;
-                            if(rx_length<MAX_RX_BYTES)begin rx_bytes[rx_length]<=rx_data;rx_length<=rx_length+1'b1;end
-                            else rx_overflow<=1;
-                        end else quiet_timer<=quiet_timer+1'b1;
+                        if(reply_byte)capture_reply;
+                        else quiet_timer<=quiet_timer+1'b1;
                     end
                 end
                 default:;
