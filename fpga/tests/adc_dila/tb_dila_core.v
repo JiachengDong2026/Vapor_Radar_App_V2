@@ -28,6 +28,9 @@ module tb_dila_core;
             .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),.cfg_ready(cr[v]),.cfg_rdata(rd[v]),.cfg_error(ce[v]),
             .m_valid(mv[v]),.m_ready(mr[v]),.m_data(md[v]),.m_keep(mk[v]),.m_sof(ms[v]),.m_last(ml[v]),
             .m_source_id(sid[v]),.m_msg_id(mid[v]),.m_timestamp(mt[v]),.m_cycle_id(mc[v]),.m_flags(mf[v]));
+        // Fill the output FIFO within one frame so the recovery scenario below
+        // applies backpressure to both framing banks.
+        defparam dut.u_output_queue.words.ADDRESS_BITS = 2;
     end endgenerate
     task write_reg;
         input [31:0] a,d;input bad;integer target;
