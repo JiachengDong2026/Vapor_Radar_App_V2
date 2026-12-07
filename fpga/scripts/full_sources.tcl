@@ -22,6 +22,7 @@ set sources [list \
     "$root/rtl/clock/clk_rst_mgr.v" \
     "$root/rtl/clock/clock_health_monitor.v" \
     "$root/rtl/control/cmd_decoder.v" \
+    "$root/rtl/control/command_response_queue.v" \
     "$root/rtl/control/config_divider.v" \
     "$root/rtl/control/counter_cdc.v" \
     "$root/rtl/stream/data_packetizer.v" \

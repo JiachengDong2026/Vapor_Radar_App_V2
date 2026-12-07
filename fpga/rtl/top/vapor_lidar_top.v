@@ -202,6 +202,10 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     wire [95:0] events_gated_flags;
     wire response_valid;
     wire response_ready;
+    wire response_queue_pending, response_queue_admit;
+    wire [7:0] queued_frame_type;
+    wire [31:0] queued_sequence;
+    wire queued_sequence_valid;
     wire [31:0] response_data;
     wire [3:0] response_keep;
     wire response_sof;
@@ -267,7 +271,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     wire [31:0] arb_cycle_id;
     wire [31:0] arb_flags;
     wire [383:0] gate_drops;
-    assign path_quiet=!command_valid && !packet_busy && !packet_valid && !arb_valid && tx_level==0;
+    assign path_quiet=!response_queue_pending && !command_valid && !packet_busy && !packet_valid && !arb_valid && tx_level==0;
     wire raw0_valid,raw0_ready,raw0_idle,raw0_capture_phase_valid,raw0_capture_time_sync_valid;
     wire [31:0] raw0_data,raw0_capture_cycle_id,raw0_capture_phase,raw0_sample_rate_hz;
     wire [63:0] raw0_capture_timestamp,raw0_cycle_timestamp;
@@ -1262,7 +1266,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .sys_clk(sys_clk),
         .rst_sys_n(rst_control_n),
         .timestamp_now(timestamp_now),
-        .command_valid(command_valid && !nv_booting),
+        .command_valid(command_valid && !nv_booting && response_queue_admit),
         .command_done(command_done),
         .command_status(command_status),
         .command_sequence(command_sequence),
@@ -1427,17 +1431,21 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .irq_summary(irq_summary),
         .clock_fault_total(clock_fault_sys)
     );
-    assign arb_in_valid[0]=response_valid;
-    assign response_ready=arb_in_ready[0];
-    assign arb_in_data[0 +: 32]=response_data;
-    assign arb_in_keep[0 +: 4]=response_keep;
-    assign arb_in_sof[0]=response_sof;
-    assign arb_in_last[0]=response_last;
-    assign arb_in_source_id[0 +: 16]=response_source_id;
-    assign arb_in_msg_id[0 +: 16]=response_msg_id;
-    assign arb_in_timestamp[0 +: 64]=response_timestamp;
-    assign arb_in_cycle_id[0 +: 32]=response_cycle_id;
-    assign arb_in_flags[0 +: 32]=response_flags;
+    // The decoder is the sole writer. Admission reserves enough space for its
+    // largest complete reply before any peripheral register access or action.
+    command_response_queue #(.WIDTH(239)) u_response_queue(
+        .clk(sys_clk), .rst_n(rst_control_n),
+        .admit(response_queue_admit), .pending(response_queue_pending),
+        .s_valid(response_valid), .s_ready(response_ready),
+        .s_data({response_data, response_keep, response_sof, response_last,
+                 response_source_id, response_msg_id, response_timestamp,
+                 response_cycle_id, response_flags, response_frame_type,
+                 response_sequence, response_sequence_valid}),
+        .m_valid(arb_in_valid[0]), .m_ready(arb_in_ready[0]),
+        .m_data({arb_in_data[0 +: 32], arb_in_keep[0 +: 4], arb_in_sof[0], arb_in_last[0],
+                 arb_in_source_id[0 +: 16], arb_in_msg_id[0 +: 16], arb_in_timestamp[0 +: 64],
+                 arb_in_cycle_id[0 +: 32], arb_in_flags[0 +: 32], queued_frame_type,
+                 queued_sequence, queued_sequence_valid}));
     assign arb_in_valid[1]=events_gated_valid[0];
     assign events_gated_ready[0]=arb_in_ready[1];
     assign arb_in_data[32 +: 32]=events_gated_data[0 +: 32];
@@ -1566,9 +1574,9 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .m_timestamp(arb_timestamp),
         .m_cycle_id(arb_cycle_id),
         .m_flags(arb_flags),
-        .s_frame_type({8'h10,8'h10,8'h10,8'h10,event_frame_type[23:16],8'h10,8'h10,event_frame_type[15:8],event_frame_type[7:0],response_frame_type}),
-        .s_sequence({288'd0,response_sequence}),
-        .s_sequence_valid({9'd0,response_sequence_valid}),
+        .s_frame_type({8'h10,8'h10,8'h10,8'h10,event_frame_type[23:16],8'h10,8'h10,event_frame_type[15:8],event_frame_type[7:0],queued_frame_type}),
+        .s_sequence({288'd0,queued_sequence}),
+        .s_sequence_valid({9'd0,queued_sequence_valid}),
         .m_frame_type(arb_frame_type),
         .m_sequence(arb_sequence),
         .m_sequence_valid(arb_sequence_valid),

@@ -139,6 +139,8 @@ module tb_lc_uart_top;
         input [31:0] c;input [7:0] b;integer k;reg [31:0] temp;
         begin temp=c^b;for(k=0;k<8;k=k+1)temp=temp[0]?((temp>>1)^32'hedb88320):(temp>>1);crc_byte=temp;end
     endfunction
+    integer retired=0;
+    always @(posedge dut.sys_clk) if(dut.command_done) retired<=retired+1;
     task check_frame;begin
         frame_count=frame_count+1;total=word_at(8);payload=word_at(36);seq=word_at(12);
         if(word_at(0)!==32'h31504c56 || frame[4]!=1 || frame[7]!=10 || total!=44+payload || (total+3)/4*4!=byte_count)
@@ -188,7 +190,13 @@ module tb_lc_uart_top;
         #100000;
         if(dut.u_lc0.rx_count!==2 || dut.u_lc1.rx_count!==2)$fatal(1,"dual LC physical loopback");
         if(dut.module_present[22:21]!==2'b11)$fatal(1,"23-page poller coverage");
+        // Downstream cannot grant the response input, as while uploading a
+        // waveform. All remaining commands must retire before USB sees them.
+        force dut.arb_in_valid[0]=1'b0;
         available_words=COMMAND_WORDS;
+        wait(retired==RESPONSES);
+        if(got!=PHASE_RESPONSES)$fatal(1,"response escaped stalled arbiter");
+        release dut.arb_in_valid[0];
         wait(got==RESPONSES);#1000;
         if(lc_lines!==2'b11 || dut.u_lc0.enabled || dut.u_lc1.enabled)$fatal(1,"LC final disabled state");
         $display("tb_lc_uart_top_PASS responses=%0d USB_VLP_CRC_source_ownership_two_formats_concurrent_loopback_23pages",got);$finish;
