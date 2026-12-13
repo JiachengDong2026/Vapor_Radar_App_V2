@@ -415,7 +415,7 @@ VLP payload 保留完整内帧；不能从 VLP offset0直接按AHRS浮点读数�
 | 7 | L | 内部数据D，小端字段 |
 | 7+L | 1 | 0xFD；VLP payload总长=L+8 |
 
-CRC8覆盖内帧offset0..3，init=0，反射多项式0x8C；CRC16覆盖D，init=0、多项式0x1021、MSB-first。外层CRC通过后仍校验内部长度/结束符/两重CRC。当前RTL仅转发ID 0x40..0x7F中掩码允许的完整帧；默认全选。
+CRC8覆盖内帧offset0..3，init=0，反射多项式0x8C；CRC16覆盖D，init=0、多项式0x1021、MSB-first。外层CRC通过后仍校验内部长度/结束符/两重CRC。2026-12-13 增加 [EPSILON 版本查询](HOST_EXTENSIONS_20261017.md)，通过邮箱 KIND=2 单独收取 `0x39`，不改变普通导航流。普通通道仅转发ID 0x40..0x7F中掩码允许的完整帧；默认全选。
 
 姿态首选 **FDILink ID=0x41、L=48**，不是ID=0x40。以下 D offset 对应VLP payload offset加7：
 

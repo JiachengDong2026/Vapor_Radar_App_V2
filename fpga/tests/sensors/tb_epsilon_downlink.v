@@ -77,6 +77,17 @@ module tb_epsilon_downlink;
             end
         end
     endtask
+    task version_reply;
+        input corrupt;
+        integer k;
+        begin
+            send_byte(8'hfc);send_byte(8'h39);send_byte(40);send_byte(7);send_byte(7);
+            send_byte(8'h81);send_byte(corrupt ? 8'hae : 8'haf);
+            for(k=0;k<40;k=k+1)send_byte(k);
+            send_byte(8'hfd);
+        end
+    endtask
+    reg [95:0] query;
     initial begin
         $readmemh("rtcm_max.hex",rtcm);$readmemh("rtcm_main_expected.hex",main_expected);
         repeat(5)@(negedge clk);rst=1;
@@ -118,6 +129,26 @@ module tb_epsilon_downlink;
         bus.read32('h627c,value);if(value!=2058)$fatal(1,"RTCM payload accounting");
         stage_rtcm(1);base=tx_count;bus.write32('h6240,1);wait_done;
         if(value[7:0]!=3 || tx_count!=base)$fatal(1,"RTCM CRC accepted");
+        // Five RTCM fragments consumed sequence numbers 0..4.
+        bus.write32('h6248,2);bus.write32('h6244,4);bus.write32('h6268,'h39);
+        bus.write32('h6274,1);bus.expect_error(1,'h6240,1);bus.write32('h6274,0);
+        base=tx_count;bus.write32('h6240,1);wait(tx_count==base+12);#20000;
+        query=96'hfca0040591df9e39000000fd;
+        for(i=0;i<12;i=i+1)if(wire_bytes[base+i]!==query[(11-i)*8+:8])$fatal(1,"version request byte %d",i);
+        send_byte(8'hfc);send_byte(8'h53);send_byte(4);send_byte(7);send_byte(8'h44);
+        send_byte(8'h61);send_byte(8'h31);send_byte(0);send_byte(1);send_byte(2);send_byte(3);send_byte(8'hfd);
+        version_reply(1);bus.read32('h624c,value);if(!value[16])$fatal(1,"accepted invalid reply");
+        version_reply(0);wait_done;if(value!==32'h20000)$fatal(1,"missing version reply");
+        bus.read32('h625c,value);if(value!==40)$fatal(1,"version length");
+        for(i=0;i<40;i=i+4)begin
+            bus.write32('h6260,i);bus.read32('h6264,value);
+            if(value!==32'h03020100+i*32'h01010101)$fatal(1,"version word %d",i);
+        end
+        base=tx_count;bus.write32('h6268,'h38);bus.write32('h6240,1);wait_done;
+        if(value[7:0]!=7 || tx_count!=base)$fatal(1,"unexpected version target");
+        bus.write32('h6268,'h39);bus.write32('h6240,1);wait_done;
+        if(value[7:0]!=1)$fatal(1,"version timeout");
+        bus.read32('h625c,value);if(value!==0)$fatal(1,"stale version");
         bus.write32('h6244,1);bus.expect_error(1,'h6240,1); // incomplete staging
         bus.expect_error(1,'h6244,1030);bus.expect_error(1,'h6260,2048);
         bus.write32('h6244,7);bus.write32('h6248,0);bus.write32('h6268,'h736d6623);bus.write32('h6268,'h000a0d67);
@@ -125,7 +156,7 @@ module tb_epsilon_downlink;
         stage_rtcm(0);base=tx_count;bus.write32('h6240,1);
         wait(tx_count>base);bus.expect_error(1,'h6204,3);bus.write32('h6204,0);wait_done;
         if(value[7:0]!=4 || tx_count!=base+1069)$fatal(1,"RTCM disable truncated a frame");
-        $display("TEST_PASS tb_epsilon_downlink MAIN UART ASCII response, full 1029-byte RTCM CRC24Q, MAIN FDILink 0x73 five fragments/CRC8/CRC16, secondary UART, no partial/invalid TX, busy/disabled/size rejection, timeout");$finish;
+        $display("TEST_PASS tb_epsilon_downlink version request/CRC/timeout, MAIN UART ASCII response, full 1029-byte RTCM CRC24Q, MAIN FDILink 0x73 five fragments/CRC8/CRC16, secondary UART, no partial/invalid TX, busy/disabled/size rejection, timeout");$finish;
     end
     initial begin #(64'd1300000000);$fatal(1,"EPSILON downlink timeout");end
 endmodule

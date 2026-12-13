@@ -1,3 +1,4 @@
+`include "register_map.vh"
 `default_nettype none
 // VLP READ/WRITE_REG mailbox. Staging, validation and physical TX are distinct:
 // a cfg ACK never means that the receiver applied an EPSILON parameter.
@@ -12,6 +13,7 @@ module epsilon_command_mailbox #(
     output wire cfg_ready,output reg cfg_error,
     output reg [31:0] cfg_rdata,output reg [3:0] cfg_error_code,
     input wire rx_valid,input wire [7:0] rx_data,
+    input wire version_valid,input wire [319:0] version_payload,
     output wire txd,correction_txd,output wire busy,output wire reserve_uart
 );
     localparam IDLE=0,CHECK=1,SEND=2,REPLY=3,FDI_CRC=4;
@@ -44,7 +46,11 @@ module epsilon_command_mailbox #(
     assign reserve_uart=busy || start;
     assign txd=target==0 ? uart_line : 1'b1;
     assign correction_txd=target==1 ? uart_line : 1'b1;
-    wire fdilink=kind==1 && target==0;
+    wire version_query=kind==`EPSILON_KIND_VERSION;
+    wire fdilink=(kind==1 || version_query) && target==0;
+    wire [7:0] packet_id=version_query ? 8'ha0 : 8'h73;
+    reg [319:0] version_data;
+    reg version_result;
     wire send_last=fdilink ? wire_index==fragment_length+7 : index==length-1;
     uart_tx #(.SYS_CLK_HZ(SYS_CLK_HZ)) uart(
         .sys_clk(clk),.rst_sys_n(rst_n),.enable(1'b1),.baud_hz(target==0 ? baud_hz : correction_baud),
@@ -64,10 +70,10 @@ module epsilon_command_mailbox #(
         send_byte=tx_byte;
         if(fdilink)case(wire_index)
             0:send_byte=8'hfc;
-            1:send_byte=8'h73;
+            1:send_byte=packet_id;
             2:send_byte=fragment_length;
             3:send_byte=tx_sequence;
-            4:send_byte=crc8(crc8(crc8(crc8(0,8'hfc),8'h73),fragment_length),tx_sequence);
+            4:send_byte=crc8(crc8(crc8(crc8(0,8'hfc),packet_id),fragment_length),tx_sequence);
             5:send_byte=fragment_crc[15:8];
             6:send_byte=fragment_crc[7:0];
             default:begin
@@ -99,7 +105,9 @@ module epsilon_command_mailbox #(
             8'h58:cfg_rdata=failed;
             8'h5c:cfg_rdata=rx_length;
             8'h60:cfg_rdata=rx_index;
-            8'h64:begin
+            8'h64:if(version_result)begin
+                if(rx_index<40)cfg_rdata=version_data[rx_index[5:2]*32+:32];
+            end else begin
                 if(rx_index<rx_length)cfg_rdata[7:0]=rx_bytes[rx_index];
                 if(rx_index+1<rx_length)cfg_rdata[15:8]=rx_bytes[rx_index+1];
                 if(rx_index+2<rx_length)cfg_rdata[23:16]=rx_bytes[rx_index+2];
@@ -120,11 +128,11 @@ module epsilon_command_mailbox #(
                     if(cfg_wstrb!=15 || cfg_wdata!=1 || length==0 || loaded!=(length+3)/4)
                         begin cfg_error=1;cfg_error_code=7;end
                     else if(!enable || blocked || busy)begin cfg_error=1;cfg_error_code=8;end
-                    else if(kind==0 && target!=0)begin cfg_error=1;cfg_error_code=7;end
+                    else if(kind!=1 && target!=0)begin cfg_error=1;cfg_error_code=7;end
                 end
                 8'h44:if(cfg_wstrb!=15 || cfg_wdata==0 || cfg_wdata>MAX_TX_BYTES)
                     begin cfg_error=1;cfg_error_code=7;end
-                8'h48:if(cfg_wstrb!=15 || cfg_wdata>1)begin cfg_error=1;cfg_error_code=7;end
+                8'h48:if(cfg_wstrb!=15 || cfg_wdata>`EPSILON_KIND_VERSION)begin cfg_error=1;cfg_error_code=7;end
                 8'h60:if(cfg_wstrb!=15 || cfg_wdata>=MAX_RX_BYTES || |cfg_wdata[1:0])
                     begin cfg_error=1;cfg_error_code=7;end
                 8'h68:if(cfg_wstrb!=15 || length==0 || loaded>=(length+3)/4)
@@ -159,6 +167,7 @@ module epsilon_command_mailbox #(
             state<=IDLE;length<=0;kind<=0;loaded<=0;timeout_ms<=2000;rx_index<=0;
             index<=0;rx_length<=0;timer<=0;quiet_timer<=0;bytes_sent<=0;completed<=0;failed<=0;
             result<=0;result_valid<=0;tx_pending<=0;reply_started<=0;rx_overflow<=0;crc<=0;
+            version_result<=0;version_data<=0;
             parameter_get<=0;parameter_initial<=0;
             target<=0;correction_baud<=115200;rtcm_bytes<=0;fragment_start<=0;
             fragment_length<=0;tx_sequence<=0;wire_index<=0;fragment_crc<=0;
@@ -177,6 +186,7 @@ module epsilon_command_mailbox #(
                 state<=CHECK;index<=0;crc<=0;result_valid<=0;result<=0;
                 rx_length<=0;rx_index<=0;timer<=0;quiet_timer<=0;
                 reply_started<=0;rx_overflow<=0;
+                version_result<=0;
                 parameter_get<=kind==0 && length>=14;
             end
             // Never truncate a transmitted byte on disable. Complete this
@@ -184,7 +194,14 @@ module epsilon_command_mailbox #(
             case(state)
                 CHECK:begin
                     if(!enable)finish(4);
-                    else if(kind==0)begin
+                    else if(version_query)begin
+                        // Only MSG_REQUEST_PACKET for MSG_VERSION, read command, reserved zero.
+                        if(length!=4 || tx_words[0]!={24'd0,`EPSILON_MSG_VERSION})finish(7);
+                        else begin
+                            state<=FDI_CRC;fragment_start<=0;fragment_length<=4;
+                            fragment_crc<=0;wire_index<=0;
+                        end
+                    end else if(kind==0)begin
                         // ASCII commands must be a complete MAIN command line.
                         if(index<12 && tx_byte!=PARAM_GET_PREFIX[(11-index[3:0])*8+:8])
                             parameter_get<=0;
@@ -238,7 +255,13 @@ module epsilon_command_mailbox #(
                 REPLY:begin
                     if(!enable)finish(4);
                     else if(timer>=(SYS_CLK_HZ/1000)*timeout_ms-1)finish(1);
-                    else if(reply_started && quiet_timer>=SYS_CLK_HZ/20)finish(rx_overflow?8'd2:8'd0);
+                    else if(version_query)begin
+                        // The shared parser checks both CRCs and the trailer even with forwarding off.
+                        timer<=timer+1'b1;
+                        if(version_valid)begin
+                            version_data<=version_payload;version_result<=1;rx_length<=40;finish(0);
+                        end
+                    end else if(reply_started && quiet_timer>=SYS_CLK_HZ/20)finish(rx_overflow?8'd2:8'd0);
                     else begin
                         timer<=timer+1'b1;
                         if(reply_byte)capture_reply;

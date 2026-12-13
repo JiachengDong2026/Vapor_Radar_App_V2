@@ -81,11 +81,14 @@ module epsilon_rs232 #(
     wire mode_change=write_fire && mode_access && bt_mode!=cfg_wdata[0];
     assign correction_txd=bt_mode || correction_serial;
     assign uart_txd=bt_mode || (mailbox_busy ? mailbox_txd : recovery_txd);
+    wire recovery_good_frame;
     epsilon_command_mailbox #(.SYS_CLK_HZ(SYS_CLK_HZ)) command_mailbox(
         .clk(sys_clk),.rst_n(local_rst_n && !bt_mode),.enable(enabled && !bt_mode),.blocked(recovery_busy),.baud_hz(baud),
         .cfg_valid(cfg_valid && !bt_mode && !mode_access),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),
         .cfg_ready(mailbox_ready),.cfg_error(mailbox_error),.cfg_rdata(mailbox_rdata),.cfg_error_code(mailbox_error_code),
         .rx_valid(byte_valid && !framing_error && !parity_error),.rx_data(byte_data),
+        .version_valid(recovery_good_frame && id==`EPSILON_MSG_VERSION && length==40),
+        .version_payload(frame[7*8+:320]),
         .txd(mailbox_txd),.correction_txd(correction_serial),.busy(mailbox_busy),.reserve_uart(mailbox_reserve));
     integer j;
     function [7:0] crc8_step;
@@ -107,7 +110,7 @@ module epsilon_rs232 #(
     wire utc_range=utc_seconds>=32'd946684800&&utc_us<1000000;
 
     // Health is based on any CRC-correct FDILink frame, independent of forwarding.
-    wire recovery_good_frame=!bt_mode && enabled && byte_valid && !framing_error && !parity_error &&
+    assign recovery_good_frame=!bt_mode && enabled && byte_valid && !framing_error && !parity_error &&
         position>=7 && position==({1'b0,length}+9'd7) && byte_data==8'hfd &&
         crc16_value=={crc16_hi,crc16_lo};
     assign debug_rx_bytes=rx_bytes;
