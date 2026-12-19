@@ -7,6 +7,7 @@ module dila_block_framer #(
     input wire clk,input wire rst_n,input wire clear,
     input wire point_valid,input wire [191:0] point_data,input wire [193:0] point_tag,
     input wire [31:0] point_flags,input wire [31:0] output_rate,
+    output wire [31:0] seal_cycle,input wire seal_partial,
     input wire [31:0] fragment_points,
     input wire boundary_valid,input wire [31:0] boundary_cycle,input wire boundary_partial,
     output reg [31:0] drop_count,output reg [31:0] last_fragment_count,
@@ -38,6 +39,7 @@ module dila_block_framer #(
     wire [63:0] incoming_tick=point_tag[191:128];
     wire incoming_sync=point_tag[193];
     wire same_cycle=active && incoming_cycle==bank_cycle[write_bank];
+    assign seal_cycle=bank_cycle[write_bank];
     wire next_bank=!write_bank;
     wire free_bank= !sealed[0] ? 1'b0 : 1'b1;
     wire free_exists=sealed!=2'b11;
@@ -99,7 +101,7 @@ module dila_block_framer #(
             // Seal only after all old tagged arithmetic has completed.
             if(boundary_valid && active && bank_cycle[write_bank]!=boundary_cycle)begin
                 sealed[write_bank]<=1;active<=0;
-                if(boundary_partial)bank_flags[write_bank]<=bank_flags[write_bank]|32'h20;
+                if(boundary_partial || seal_partial)bank_flags[write_bank]<=bank_flags[write_bank]|32'h20;
             end
             if(point_valid)begin
                 if(same_cycle)begin
@@ -111,7 +113,8 @@ module dila_block_framer #(
                         drop_count<=drop_count+1'b1;bank_flags[write_bank]<=bank_flags[write_bank]|32'h28;
                     end
                 end else if(active)begin
-                    sealed[write_bank]<=1;bank_flags[write_bank]<=bank_flags[write_bank]|point_flags;
+                    sealed[write_bank]<=1;
+                    if(seal_partial)bank_flags[write_bank]<=bank_flags[write_bank]|32'h20;
                     if(!sealed[next_bank])begin
                         write_bank<=next_bank;active<=1;
                         bank_count[next_bank]<=1;

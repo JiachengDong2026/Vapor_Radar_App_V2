@@ -21,6 +21,7 @@ module tb_dila_framer;
     generate for(v=0;v<3;v=v+1)begin:gens
         dila_block_framer #(.MAX_POINTS(1024),.OUTPUT_FORMAT(v),.SOURCE_ID(16'h0030+v)) dut(
             .clk(clk),.rst_n(rst_n),.clear(clear),.point_valid(pv),.point_data(pd),.point_tag(pt),.point_flags(32'd0),
+            .seal_cycle(),.seal_partial(1'b0),
             .output_rate(32'd10000),.fragment_points(32'd256),.boundary_valid(bv),.boundary_cycle(bc),.boundary_partial(1'b0),
             .drop_count(drops[v]),.last_fragment_count(frags[v]),.level(levels[v]),
             .m_valid(mv[v]),.m_ready(mr[v]),.m_data(md[v]),.m_keep(mk[v]),.m_sof(ms[v]),.m_last(ml[v]),

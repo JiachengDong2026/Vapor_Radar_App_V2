@@ -53,6 +53,8 @@ module dila_core #(
     reg [31:0] error_status,in_sat_count,mix_sat_count,lpf_sat_count,out_count;
     reg [31:0] last_input_cycle,input_count,last_filter_cycle,decim_count;
     reg have_input_cycle,have_filter_cycle,cycle_partial;
+    reg have_prev_cycle,prev_partial,pending_overflow_partial;
+    reg [31:0] prev_cycle;
     reg [63:0] cycle_timestamp;
     reg [31:0] live_cycle;
     reg [9:0] flush_timer;
@@ -308,6 +310,19 @@ module dila_core #(
     end
     wire [191:0] point_data=mode_active[1]?mag_data:{64'd0,direct_iq};
     wire [193:0] point_tag=mode_active[1]?mag_tag:direct_tag;
+    wire sample_partial=(|sample_flags[7:1]) || (mode_active[0] && !sample_tag[192]);
+    wire cycle_rollover=sample_fire && input_new_cycle;
+    wire magnitude_drop=point_due && magnitude_busy;
+    wire current_partial=cycle_partial ||
+        (!cycle_rollover && (input_overflow_pulse || (sample_fire && sample_partial))) ||
+        (magnitude_drop && filtered_tag[31:0]==last_input_cycle);
+    wire previous_partial=prev_partial || (magnitude_drop && filtered_tag[31:0]==prev_cycle);
+    wire point_cycle_partial=(have_input_cycle && point_tag[31:0]==last_input_cycle && current_partial) ||
+        (have_prev_cycle && point_tag[31:0]==prev_cycle && previous_partial);
+    wire count_mismatch=expected_per_cycle!=0 && input_count!=expected_per_cycle;
+    wire [31:0] seal_cycle;
+    wire seal_partial=(have_input_cycle && seal_cycle==last_input_cycle && (current_partial || count_mismatch)) ||
+        (have_prev_cycle && seal_cycle==prev_cycle && previous_partial);
     assign point_valid=mode_active[1]?mag_valid:direct_valid;
     assign config_pipeline_idle=!ref_valid && !(|ref_pipeline_valid) && !mix_busy && !filter_busy && !(|section_valid[4:1]) &&
         !magnitude_busy && !mag_valid && !direct_valid;
@@ -322,7 +337,8 @@ module dila_core #(
     wire [63:0] frame_timestamp;
     dila_block_framer #(.MAX_POINTS(MAX_POINTS),.OUTPUT_FORMAT(OUTPUT_FORMAT),.SOURCE_ID(SOURCE_ID)) u_frame(
         .clk(sys_clk),.rst_n(local_rst_n),.clear(clear_fifo),.point_valid(point_valid),.point_data(point_data),.point_tag(point_tag),
-        .point_flags((|error_status?32'h10:0)|(cycle_partial?32'h20:0)),.output_rate(rate_actual),.fragment_points(frag_active),
+        .point_flags((|error_status?32'h10:0)|(point_cycle_partial?32'h20:0)),.seal_cycle(seal_cycle),
+        .seal_partial(seal_partial),.output_rate(rate_actual),.fragment_points(frag_active),
         .boundary_valid(pps_mode?burst_boundary:boundary_fire),.boundary_cycle(pps_mode?(live_cycle+1'b1):flush_cycle),.boundary_partial(pps_mode?(burst_partial || (expected_per_cycle!=0 && input_count!=expected_per_cycle)):drain_pending),.drop_count(frame_drops),.last_fragment_count(frame_fragments),.level(frame_level),
         .m_valid(frame_valid),.m_ready(frame_ready),.m_data(frame_data),.m_keep(m_keep),.m_sof(frame_sof),.m_last(frame_last),
         .m_source_id(m_source_id),.m_msg_id(m_msg_id),.m_timestamp(frame_timestamp),.m_cycle_id(frame_cycle),.m_flags(frame_flags));
@@ -349,6 +365,7 @@ module dila_core #(
             error_status<=0;in_sat_count<=0;mix_sat_count<=0;lpf_sat_count<=0;out_count<=0;
             last_input_cycle<=0;input_count<=0;last_filter_cycle<=0;decim_count<=0;
             have_input_cycle<=0;have_filter_cycle<=0;cycle_partial<=0;cycle_timestamp<=0;live_cycle<=0;
+            have_prev_cycle<=0;prev_cycle<=0;prev_partial<=0;pending_overflow_partial<=0;
             flush_timer<=0;flush_pending<=0;drain_pending<=0;wms_valid_prev<=0;flush_cycle<=0;cooldown<=0;ref_valid<=0;ref_tag<=0;ref_sample<=0;ref_phase<=0;
         end else begin
             div_start<=0;phase_start<=0;ref_valid<=sample_fire && (!mode_active[0] || sample_tag[192]);
@@ -443,23 +460,42 @@ module dila_core #(
                 cooldown<=5;ref_tag<=sample_tag;ref_sample<=sample_data;
                 ref_phase<=mode_active[0]?sample_tag[63:32]:(sample_tag[95:64]*phase_step);
                 if(input_new_cycle)begin
-                    if(have_input_cycle && expected_per_cycle!=0 && input_count!=expected_per_cycle)cycle_partial<=1;
+                    have_prev_cycle<=have_input_cycle;prev_cycle<=last_input_cycle;
+                    prev_partial<=current_partial || count_mismatch;
+                    cycle_partial<=sample_partial || input_overflow_pulse || pending_overflow_partial;
+                    pending_overflow_partial<=0;
                     last_input_cycle<=sample_tag[31:0];input_count<=1;have_input_cycle<=1;
-                end else input_count<=input_count+1'b1;
+                end else begin
+                    input_count<=input_count+1'b1;
+                    if(sample_partial)cycle_partial<=1;
+                end
                 if(sample_flags[0])in_sat_count<=in_sat_count+1'b1;
-                if(|sample_flags || (mode_active[0] && !sample_tag[192]))begin error_status[7]<=1;cycle_partial<=1;end
+                if(sample_partial || sample_flags[0])error_status[7]<=1;
             end
             if(filtered_valid)begin
                 last_filter_cycle<=filtered_tag[31:0];have_filter_cycle<=1;
                 if(point_due)decim_count<=0;else if(filter_new_cycle)decim_count<=1;else decim_count<=decim_count+1'b1;
             end
-            if(input_overflow_pulse)begin error_status[2]<=1;cycle_partial<=1;end
+            if(input_overflow_pulse)begin
+                error_status[2]<=1;
+                if(!cycle_rollover)begin
+                    if(have_input_cycle)cycle_partial<=1;
+                    else pending_overflow_partial<=1;
+                end
+            end
             if(mix_sat)mix_sat_count<=mix_sat_count+1'b1;
             if(|section_sat_counted)begin
                 lpf_sat_count<=lpf_sat_count+section_sat_counted[0]+section_sat_counted[1]+
                     section_sat_counted[2]+section_sat_counted[3];error_status[6]<=1;
             end
-            if(point_due && magnitude_busy)begin error_status[5]<=1;cycle_partial<=1;end
+            if(magnitude_drop)begin
+                error_status[5]<=1;
+                if(!cycle_rollover && have_input_cycle && filtered_tag[31:0]==last_input_cycle)cycle_partial<=1;
+                if(!cycle_rollover && have_prev_cycle && filtered_tag[31:0]==prev_cycle)prev_partial<=1;
+            end
+            if(burst_reset || soft_reset || clear_fifo)begin
+                have_prev_cycle<=0;prev_cycle<=0;prev_partial<=0;pending_overflow_partial<=0;
+            end
             if(point_valid)out_count<=out_count+1'b1;
             // The framer tracks dropped points by cycle. Keep the cumulative error for diagnostics.
             if(frame_drops!=0)error_status[2]<=1;

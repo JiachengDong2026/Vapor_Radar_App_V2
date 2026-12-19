@@ -14,6 +14,7 @@ module tb_dila_core;
     reg [197:0] held[0:1];reg stalled[0:1];
     integer j,n,c,words,fraglen,total;reg [31:0] exp,rv;
     reg recovery_score=0;
+    reg [31:0] expected_count=0;
     integer recovery_frames[0:1],recovery_word[0:1];
     integer channel,recovery_cycle,recovery_points,recovery_words;
     reg [31:0] rnd=32'h12345678;
@@ -24,7 +25,7 @@ module tb_dila_core;
         dila_core #(.USE_CAPTURE_TAGS(1),.OUTPUT_FORMAT(v),.MAX_POINTS(1024),.SOURCE_ID(16'h30+v),.BASE_ADDR(32'h5000+v*256)) dut(
             .sys_clk(clk),.rst_sys_n(rst_n),.sample_valid(sv[v]),.sample_ready(sr[v]),.sample_data(32'd131072),.sample_flags(8'd0),
             .wms_scan_start(scan),.wms_cycle_id(cycle),.wms_sine_phase(live_phase),.wms_phase_valid(phase_valid),.timestamp_now(tick),.time_sync_valid(1'b1),
-            .capture_tag(tag),.input_sample_rate_hz(32'd1000000),.expected_per_cycle(32'd0),.input_overflow_pulse(1'b0),
+            .capture_tag(tag),.input_sample_rate_hz(32'd1000000),.expected_per_cycle(expected_count),.input_overflow_pulse(1'b0),
             .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),.cfg_ready(cr[v]),.cfg_rdata(rd[v]),.cfg_error(ce[v]),
             .m_valid(mv[v]),.m_ready(mr[v]),.m_data(md[v]),.m_keep(mk[v]),.m_sof(ms[v]),.m_last(ml[v]),
             .m_source_id(sid[v]),.m_msg_id(mid[v]),.m_timestamp(mt[v]),.m_cycle_id(mc[v]),.m_flags(mf[v]));
@@ -79,7 +80,7 @@ module tb_dila_core;
             recovery_cycle=recovery_frames[channel]+(recovery_frames[channel]<2?1:2);
             recovery_points=recovery_cycle==7?2:3;
             recovery_words=8+recovery_points*(channel==0?2:4);
-            if(mc[channel]!==recovery_cycle || (mf[channel]&32'h28)!==(recovery_cycle==7?32'h28:32'd0))
+            if(mc[channel]!==recovery_cycle || (mf[channel]&32'h28)!==(recovery_cycle==7?32'h28:(recovery_cycle==5?32'h20:32'd0)))
                 $fatal(1,"DLIA%0d recovery expected cycle=%0d, got cycle=%0d flags=%h",channel,recovery_cycle,mc[channel],mf[channel]);
             if(ms[channel]!=(recovery_word[channel]==0) || ml[channel]!=(recovery_word[channel]==recovery_words-1) ||
                (recovery_word[channel]==2 && md[channel]!==recovery_points))
@@ -167,7 +168,8 @@ module tb_dila_core;
 
         @(negedge clk);run_ready=0;
         for(n=0;n<30;n=n+1)sample(5,n);
-        sample_scan(6);start_scan(7);
+        expected_count=31;
+        sample_scan(6);expected_count=30;start_scan(7);
         for(n=0;n<10;n=n+1)sample(7,n);
         repeat(550)@(negedge clk);run_ready=1;
         wait(recovery_frames[0]==5 && recovery_frames[1]==5);

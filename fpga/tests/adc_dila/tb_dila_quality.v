@@ -5,9 +5,19 @@ module tb_dila_quality;
     reg [193:0] tag=0;
     reg [31:0] ca=0,cd=0;
     wire [1:0] ready;
+    reg [31:0] cycle=1;
+    integer n;
     always #5 clk=~clk;
     genvar i;
     generate for(i=0;i<2;i=i+1)begin:cores
+        wire valid,sof;
+        wire [31:0] frame_cycle,frame_flags;
+        reg [3:0] seen=0;
+        always @(posedge clk)if(valid && sof)begin
+            if(frame_cycle<2 || frame_cycle>4 || frame_flags[5:4]!==2'b01)
+                $fatal(1,"DLIA%0d unexpected cycle %0d flags %h",i,frame_cycle,frame_flags);
+            seen[frame_cycle-2]<=1;
+        end
         dila_core #(.USE_CAPTURE_TAGS(1),.BASE_ADDR(32'h5000+i*256)) dut(
             .sys_clk(clk),.rst_sys_n(rst),.sample_valid(sv),.sample_ready(ready[i]),
             .sample_data(32'd100),.sample_flags(flags),.capture_tag(tag),
@@ -16,8 +26,8 @@ module tb_dila_quality;
             .expected_per_cycle(32'd0),.input_overflow_pulse(1'b0),
             .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),
             .cfg_ready(),.cfg_rdata(),.cfg_error(),.cfg_error_code(),
-            .m_ready(1'b1),.m_valid(),.m_data(),.m_keep(),.m_sof(),.m_last(),.m_source_id(),.m_msg_id(),
-            .m_timestamp(),.m_cycle_id(),.m_flags(),.output_queue_level(),.datapath_idle());
+            .m_ready(1'b1),.m_valid(valid),.m_data(),.m_keep(),.m_sof(sof),.m_last(),.m_source_id(),.m_msg_id(),
+            .m_timestamp(),.m_cycle_id(frame_cycle),.m_flags(frame_flags),.output_queue_level(),.datapath_idle());
     end endgenerate
     task wr;
         input [31:0] a,d;
@@ -26,7 +36,7 @@ module tb_dila_quality;
     task sample;
         input phase;input [7:0] f;
         begin
-            @(negedge clk);tag={1'b1,phase,64'd0,64'd1,32'd0,32'd1};flags=f;sv=1;
+            @(negedge clk);tag={1'b1,phase,64'd0,64'd1,32'd0,cycle};flags=f;sv=1;
             wait(ready==3);@(posedge clk);@(negedge clk);sv=0;
             repeat(8)@(negedge clk);
         end
@@ -37,13 +47,21 @@ module tb_dila_quality;
         if(!cores[0].dut.error_status[7] || !cores[1].dut.error_status[7] ||
            !cores[0].dut.cycle_partial || cores[0].dut.out_count!=0 || cores[1].dut.out_count!=0)
             $fatal(1,"invalid captured phase must fail despite live valid phase");
-        wr('h5004,2);wr('h5104,2);wr('h5004,1);wr('h5104,1);
-        sample(1,0);
-        if(cores[0].dut.error_status[7] || cores[1].dut.error_status[7])$fatal(1,"valid captured phase rejected");
+        cycle=2;
+        for(n=0;n<100;n=n+1)sample(1,0);
+        if(cores[0].dut.cycle_partial || cores[1].dut.cycle_partial)$fatal(1,"valid cycle retained partial");
+        wr('h500c,128);wr('h510c,128);
+        if(cores[0].dut.error_status[7] || cores[1].dut.error_status[7])$fatal(1,"quality error clear failed");
+        cycle=3;
         sample(1,1);
         if(!cores[0].dut.error_status[7] || !cores[1].dut.error_status[7] ||
-           cores[0].dut.in_sat_count!=1 || cores[1].dut.in_sat_count!=1 || !cores[0].dut.cycle_partial)
-            $fatal(1,"saturation must retain quality failure");
+           cores[0].dut.in_sat_count!=1 || cores[1].dut.in_sat_count!=1 ||
+           cores[0].dut.cycle_partial || cores[1].dut.cycle_partial)
+            $fatal(1,"saturation diagnostic or completeness incorrect");
+        for(n=1;n<100;n=n+1)sample(1,0);
+        for(cycle=4;cycle<=5;cycle=cycle+1)
+            for(n=0;n<100;n=n+1)sample(1,0);
+        wait(cores[0].seen==7 && cores[1].seen==7);
         $display("TEST_PASS tb_dila_quality both channels invalid capture phase startup, valid phase, saturation");$finish;
     end
     initial begin #100000;$fatal(1,"watchdog");end

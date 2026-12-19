@@ -80,3 +80,7 @@ The reference generator retains the1024-entry signed Q1.17 table with12-bit line
 2026-09-16 configuration cause extension: ADC/DILA slaves append cfg_error_code[3:0]; member1_adc_dila appends cfg_error_code[15:0], with ADC0 in[3:0], ADC1[7:4], DILA0[11:8], DILA1[15:12]. All nibbles are zero outside a corresponding rejected transaction. Codes are5=unknown/unaligned address,6=read-only write,7=invalid range/reserved CONTROL bits,8=repeated commit while pending. CONTROL bits31:4 are rejected using the byte-strobe mask. Runtime acquisition timeout stays in ERROR status; it never turns a later configuration request into transaction timeout9. The lead bridge owns missing-response timeout9. Public register IDs/pages/stream widths are unchanged.
 
 The frozen standalone member1_ad4630/member1_adc3660 projects remain their already-routed self-contained snapshots; they are not regenerated for unused telemetry/error-code ports. Current integration uses member1_adc_dila RTL and the exact declaration member1_adc_dila_ports.vh.
+
+### DLIA frame quality revision (2026-12-19)
+
+ADC clipping increments the input saturation counter and sets error status bit 7 (frame DEVICE_ERROR, 0x10). Clipping alone leaves PARTIAL_DATA (0x20) clear. Capture errors, missing required phase, sample loss and expected-count mismatches mark the affected cycle. The next healthy cycle recovers automatically. STOP_ACQ retains its partial drain indication.
