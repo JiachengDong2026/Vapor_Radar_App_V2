@@ -11,6 +11,8 @@ module tb_system_registers_semantics;
     system_registers #(.CAPABILITIES0(32'h5a5a)) dut(.sys_clk(clk),.rst_sys_n(rst),.timestamp_now(ts),.clock_locked(locked),.link_ready(link),
       .acquisition_running(1'b0),.watchdog_expired(wd),.module_error_summary(es),.module_irq(irq),
       .protocol_error_count(protocol_errors),.crc_error_count(crc_errors),.tx_fifo_level(32'd20),.rx_fifo_level(32'd10),.total_drop_count(drops),
+      .gate_drop_total(32'd11),.forced_clear_count(32'd12),.packet_error_count(32'd13),
+      .raw0_drop_count(32'd14),.raw1_drop_count(32'd15),.device_drop_total(32'd16),
       .adc0_fifo_level(32'd100),.adc1_fifo_level(32'd200),.dila0_fifo_level(32'd300),.dila1_fifo_level(32'd400),.sensor_fifo_level(32'd500),
       .msg_pending_mask(32'h45),.bulk_pending_mask(32'h6),.arb_grant_count(64'habcdef0112345678),
       .tx_word_count(64'h0123456789abcdef),.rx_word_count(64'hfedcba9876543210),.gpif_stall_count(32'd13),
@@ -41,6 +43,9 @@ module tb_system_registers_semantics;
       wr('h7010,0,0);wr('h7018,40,0);wr('h7034,7,0);
       wr('h7004,3,0);if(!stream_reset)$fatal(1,"stream reset");
       rr('h7010,1);rr('h7018,1536);rr('h7034,4);
+      rr('h7000,'h00500102);
+      rr('h7048,11);rr('h704c,12);rr('h7050,13);rr('h7054,14);rr('h7058,15);rr('h705c,16);
+      wr('h7048,1,1);wr('h704c,1,1);wr('h7050,1,1);wr('h7054,1,1);wr('h7058,1,1);wr('h705c,1,1);
       wr('h8004,0,0);if(usb_en)$fatal(1,"USB enable");
       link=0;repeat(2)@(negedge clk);rr('h800c,0);
       wr('h8004,9,0);if(!usb_en || !usb_clear)$fatal(1,"USB clear");

@@ -13,6 +13,7 @@
     "rtl/clock/clk_rst_mgr.v",
     "rtl/clock/clock_health_monitor.v",
     "rtl/control/cmd_decoder.v",
+    "rtl/control/command_response_queue.v",
     "rtl/control/config_divider.v",
     "rtl/control/counter_cdc.v",
     "rtl/stream/data_packetizer.v",

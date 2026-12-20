@@ -663,6 +663,10 @@ TIME_SYNC_VALID 表示 FPGA 同步输入的状态，并不自动保证 GNSS 定�
 
 ### 系统与传输诊断寄存器
 
+2026-12-20 STREAM 版本 0x00500102（读 0x7000）：新增 0x7048 起连续 6 个只读 u32。旧版 0x00500101 不读取此区。按增量比较，不清零；各字顺序读取，非原子快照。复位、清除或回绕后重新建立基线。
+
+同一稳定区间内，生产端合计增量对应这 6 项加 LC0/LC1 丢弃和管理事件队列丢弃。不要再加 AI8（已含于设备合计）、ADC 前端 0x4024/0x4124、DILA 容量或 GPIF stall。合计混合不同单位，不代表丢失周期数。
+
 表中 RO=只读，RW=读写，W1C=写 1 清对应位。寄存器错误值与 VLP 响应 status 枚举不同。读多个连续寄存器可能跨越未实现空洞；首个失败会使整个 READ 仅返回错误 status，因此优先按本文列出的连续区间读取。
 
 | 地址 | 访问 | 定义 |
@@ -689,6 +693,11 @@ TIME_SYNC_VALID 表示 FPGA 同步输入的状态，并不自动保证 GNSS 定�
 | 0x7030 | RO | sensor FIFO 汇总量 |
 | 0x7038 / 0x703C | RO | msg / bulk pending mask；属于内部仲裁索引 |
 | 0x7040 / 0x7044 | RO | 仲裁 grant 计数低/高，先读低锁存高 |
+| 0x7048 | RO | 13 路 gate 未接纳消息合计（含 RD105），已接纳消息等待下游不会计数 |
+| 0x704C | RO | system reset forced-clear 累计 |
+| 0x7050 | RO | packetizer format error 累计 |
+| 0x7054 / 0x7058 | RO | RAW0 / RAW1 组帧器丢弃采样点数（不是 ADC 前端丢弃） |
+| 0x705C | RO | 8 路设备 FIFO 丢弃合计，含 AI8、RD105 |
 | 0x8010 / 0x8014 | RO | GPIF时钟Hz / link_ready |
 | 0x8018 / 0x801C | RO | TX word计数低/高，先低后高 |
 | 0x8020 / 0x8024 | RO | RX word计数低/高，先低后高 |

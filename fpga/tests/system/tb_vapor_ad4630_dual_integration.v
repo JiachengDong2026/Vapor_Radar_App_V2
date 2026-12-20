@@ -364,6 +364,21 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         end
         if(fragments[2]==0||fragments[3]==0||stalled_ticks==0||dut.raw0_drop_count==0||dut.raw1_drop_count==0)$fatal(1,"missing fragmentation/pressure coverage dlia=%0d/%0d stalled=%0d raw_drop=%0d/%0d",fragments[2],fragments[3],stalled_ticks,dut.raw0_drop_count,dut.raw1_drop_count);
         if(stop_partial!=15)$fatal(1,"STOP final cycle partial missing lanes=%b cycles=%d/%d",stop_partial,stop_cycle[0],stop_cycle[1]);
+        // Read through the command path after STOP, when both RAW counts are stable.
+        read_reg(32'h7054);if(read_value!==dut.raw0_drop_count)$fatal(1,"RAW0 framer drops");
+        read_reg(32'h7058);if(read_value!==dut.raw1_drop_count)$fatal(1,"RAW1 framer drops");
+        read_reg(32'h7048);if(read_value!==dut.gate_drop_total)$fatal(1,"gate drops");
+        read_reg(32'h704c);if(read_value!==dut.forced_clear_count)$fatal(1,"forced clears");
+        read_reg(32'h7050);if(read_value!==dut.packet_errors)$fatal(1,"packetizer errors");
+        read_reg(32'h705c);if(read_value!==dut.device_drop_total)$fatal(1,"device drops");
+        read_reg(32'h4024);if(read_value!==0)$fatal(1,"unexpected ADC0 front-end drops %0d",read_value);
+        read_reg(32'h4124);if(read_value!==0)$fatal(1,"unexpected ADC1 front-end drops %0d",read_value);
+        read_reg(32'h701c);
+        if(read_value!==dut.raw0_drop_count+dut.raw1_drop_count || read_value!==dut.total_drops)
+            $fatal(1,"unexpected non-RAW drops under host stall: displayed=%0d total=%0d",read_value,dut.total_drops);
+        $display("STREAM drops RAW=%0d/%0d gate=%0d device=%0d forced=%0d format=%0d total=%0d",
+            dut.raw0_drop_count,dut.raw1_drop_count,dut.gate_drop_total,dut.device_drop_total,
+            dut.forced_clear_count,dut.packet_errors,dut.total_drops);
         if(dut.protocol_errors!=0||dut.crc_errors!=0||dut.packet_errors!=0)$fatal(1,"protocol errors");
         $display("tb_vapor_ad4630_dual_integration_PASS GPIF_HZ=%d SYS_HZ=100000000 DQ_MAX_NS=7 FLAG_MAX_NS=8 responses=%d frames=%d RAW=%d/%d DILA=%d/%d partial=%d/%d/%d/%d capture=%d/%d CRC_all STOP_idle pin_models pressure",GPIF_TEST_HZ,responses,frame_count,counts[0],counts[1],counts[2],counts[3],partial_count[0],partial_count[1],partial_count[2],partial_count[3],capture_count[0],capture_count[1]);$finish;
     end

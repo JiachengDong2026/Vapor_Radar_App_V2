@@ -10,6 +10,8 @@ module system_registers #(
     input wire [31:0] module_error_summary,module_irq,
     input wire [31:0] protocol_error_count,crc_error_count,
     input wire [31:0] tx_fifo_level,rx_fifo_level,total_drop_count,
+    input wire [31:0] gate_drop_total,forced_clear_count,packet_error_count,
+    input wire [31:0] raw0_drop_count,raw1_drop_count,device_drop_total,
     input wire [31:0] adc0_fifo_level,adc1_fifo_level,dila0_fifo_level,dila1_fifo_level,sensor_fifo_level,
     input wire [31:0] msg_pending_mask,bulk_pending_mask,
     input wire [63:0] arb_grant_count,tx_word_count,rx_word_count,
@@ -94,7 +96,7 @@ module system_registers #(
                 16'h011c:cfg_rdata={31'd0,clock_locked};
                 16'h0120:cfg_rdata=reset_mask;
                 16'h0124:cfg_rdata=clock_fault_count;
-                16'h7000:cfg_rdata=32'h00500101;
+                16'h7000:cfg_rdata=32'h00500102;
                 16'h7004:cfg_rdata={31'd0,stream_enable};
                 16'h7008:cfg_rdata={24'd0,(|stream_errors),stream_errors[2],tx_fifo_level>=tx_high_water,
                     1'b1,(|msg_pending_mask || |bulk_pending_mask),1'b0,stream_enable,stream_enable};
@@ -113,6 +115,12 @@ module system_registers #(
                 16'h703c:cfg_rdata=bulk_pending_mask;
                 16'h7040:cfg_rdata=arb_grant_count[31:0];
                 16'h7044:cfg_rdata=grant_hi;
+                16'h7048:cfg_rdata=gate_drop_total;
+                16'h704c:cfg_rdata=forced_clear_count;
+                16'h7050:cfg_rdata=packet_error_count;
+                16'h7054:cfg_rdata=raw0_drop_count;
+                16'h7058:cfg_rdata=raw1_drop_count;
+                16'h705c:cfg_rdata=device_drop_total;
                 16'h8000:cfg_rdata=32'h00510101;
                 16'h8004:cfg_rdata={31'd0,usb_enable};
                 16'h8008:cfg_rdata={24'd0,(|usb_errors),2'd0,link_ready,

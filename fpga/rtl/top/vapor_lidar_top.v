@@ -88,6 +88,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     wire slave_write;wire [31:0] slave_addr,slave_wdata;wire [3:0] slave_wstrb;
     wire [31:0] crossbar_timeouts,poll_timeouts;
     wire [31:0] module_error_summary,module_irq,event_drops,total_drops,sensor_level;
+    wire [31:0] gate_drop_total,device_drop_total;
     wire [95:0] event_queue_level;
     wire [63:0] arb_grants,hub_grants;
     wire [9:0] arb_pending;
@@ -1369,7 +1370,15 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .queue_level(event_queue_level)
     );
     assign sensor_level=device_level[224+:32]+device_level[0 +: 32]+device_level[32 +: 32]+device_level[64 +: 32]+device_level[96 +: 32]+device_level[128 +: 32]+device_level[160 +: 32]+device_level[192 +: 32];
-    assign total_drops=device_drop[224+:32]+rd105_gate_drops+lc_drops[31:0]+lc_drops[63:32]+raw0_drop_count+raw1_drop_count+event_drops+forced_clear_count+packet_errors+device_drop[0 +: 32]+device_drop[32 +: 32]+device_drop[64 +: 32]+device_drop[96 +: 32]+device_drop[128 +: 32]+device_drop[160 +: 32]+device_drop[192 +: 32]+gate_drops[0 +: 32]+gate_drops[32 +: 32]+gate_drops[64 +: 32]+gate_drops[96 +: 32]+gate_drops[128 +: 32]+gate_drops[160 +: 32]+gate_drops[192 +: 32]+gate_drops[224 +: 32]+gate_drops[256 +: 32]+gate_drops[288 +: 32]+gate_drops[320 +: 32]+gate_drops[352 +: 32];
+    // Share the same 32-bit subtotals between STREAM diagnostics and SYSTEM_STATUS.
+    assign gate_drop_total=rd105_gate_drops+
+        gate_drops[0+:32]+gate_drops[32+:32]+gate_drops[64+:32]+gate_drops[96+:32]+
+        gate_drops[128+:32]+gate_drops[160+:32]+gate_drops[192+:32]+gate_drops[224+:32]+
+        gate_drops[256+:32]+gate_drops[288+:32]+gate_drops[320+:32]+gate_drops[352+:32];
+    assign device_drop_total=device_drop[0+:32]+device_drop[32+:32]+device_drop[64+:32]+device_drop[96+:32]+
+        device_drop[128+:32]+device_drop[160+:32]+device_drop[192+:32]+device_drop[224+:32];
+    assign total_drops=device_drop_total+gate_drop_total+lc_drops[31:0]+lc_drops[63:32]+
+        raw0_drop_count+raw1_drop_count+event_drops+forced_clear_count+packet_errors;
     system_registers #(.GPIF_CLK_HZ(GPIF_CLK_HZ),.USE_EXTERNAL_CLOCK_FAULTS(1)) u_system(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_power_n),
@@ -1414,6 +1423,12 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .tx_fifo_level(tx_level),
         .rx_fifo_level(rx_level),
         .total_drop_count(total_drops),
+        .gate_drop_total(gate_drop_total),
+        .forced_clear_count(forced_clear_count),
+        .packet_error_count(packet_errors),
+        .raw0_drop_count(raw0_drop_count),
+        .raw1_drop_count(raw1_drop_count),
+        .device_drop_total(device_drop_total),
         .adc0_fifo_level(raw0_level),
         .adc1_fifo_level(raw1_level),
         .dila0_fifo_level(dila0_fifo_level),
