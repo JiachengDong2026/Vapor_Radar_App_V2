@@ -1,3 +1,4 @@
+from unittest import mock
 import contextlib
 import hashlib
 import io
@@ -106,4 +107,42 @@ class Tests(unittest.TestCase):
                 with self.assertRaises(ValueError): intel_hex(p)
 
 
+
+
+class CypressTests(unittest.TestCase):
+    def test_discovery_variants(self):
+        import gp01
+        path='\\\\?\\usb#vid_04b4&pid_00f1#abc'
+        with mock.patch.object(gp01.subprocess, 'check_output', return_value=(path+'\n').encode()):
+            self.assertEqual(gp01.Board._discover_interface(), (path, 'winusb'))
+        with mock.patch.object(gp01.subprocess, 'check_output', side_effect=[b'', (path+'\n').encode()]):
+            self.assertEqual(gp01.Board._discover_interface(), (path, 'cypress'))
+        with mock.patch.object(gp01.subprocess, 'check_output', return_value=b''):
+            with self.assertRaises(RuntimeError): gp01.Board._discover_interface()
+        with mock.patch.object(gp01.subprocess, 'check_output', side_effect=[(path+'\n').encode(), (path+'2\n').encode()]):
+            with self.assertRaises(RuntimeError): gp01.Board._discover_interface()
+
+    def test_cypress_constants_and_header(self):
+        import gp01
+        self.assertEqual(gp01.SINGLE_TRANSFER.size, 38)
+        self.assertEqual(gp01.IOCTL_ADAPT_SEND_EP0_CONTROL_TRANSFER, 0x220020)
+        self.assertEqual(gp01.IOCTL_ADAPT_SEND_NON_EP0_TRANSFER, 0x220024)
+        self.assertEqual(gp01.IOCTL_ADAPT_ABORT_PIPE, 0x220044)
+
+    def test_board_roundtrip_mock_transport(self):
+        import gp01
+        b=gp01.Board.__new__(gp01.Board); b.backend='cypress'; b.pending=bytearray(); b.seq=0
+        class T:
+            def control_in(self,r): return b'GP01'+bytes(28)
+            def bulk_out(self,f): self.frame=f
+            def bulk_in(self):
+                seq=struct.unpack_from('<I',self.frame,12)[0]; mid=struct.unpack_from('<H',self.frame,18)[0]
+                payload=(struct.pack('<I',0)+struct.pack('<II',0x10,1)+struct.pack('<I',7)) if mid==2 else struct.pack('<I',0)
+                h=struct.pack('<4sBBBBIIHHIQII',b'VLP1',1,0,2,10,44+len(payload),seq,1,mid,0,0,0,len(payload))+payload
+                return h+struct.pack('<I',hashlib.crc32(h) if False else __import__('zlib').crc32(h))
+        b.transport=T(); b.diag={'0xb1':(b'GP01'+bytes(28)).hex(),'0xb0':bytes(32).hex()}
+        self.assertEqual(b.read(0x10), [7])
+        b.write(0x10,7)
+
 if __name__=='__main__': unittest.main()
+

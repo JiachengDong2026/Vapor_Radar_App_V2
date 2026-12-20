@@ -92,3 +92,8 @@ host\update_u2.cmd update --physical-board BOARD_INVENTORY_LABEL --board-path "P
 17:24:09–11，FX3 独占读取系统 ID `0x00010101` 和断电前快照的全部 190 个参数字。维护探测返回 ABI `0x00010001` 和 U2 JEDEC `20 BB 19`。冷启动首读与断电前有 189/190 个参数字相同，唯一差异为 AI8 扫描模式 `0x6668`，断电前为 0，冷启动为 1。
 
 在全局和 AI8 使能均为 0 时将 `0x6668` 写回 0。17:24:27 再次读回，190/190 个参数字逐项相同，17 项控制均为零，10 项计数间隔两秒均保持为零。JTAG 与 FX3 句柄已释放，上位机可重连。原始证据位于 422Laptop3 的 `D:/Project/Test/fx3_u2_20261129b/board/cold-u2-20261130/`，包括 `cold.log`、`initial.json`、`probe.txt` 和 `final.json`。
+
+
+### USB backend discovery
+
+host/u2_update/gp01.py automatically supports enabled FX3 interfaces using WinUSB ({F8F79424-22D5-4531-AEAE-8EBE7CE62A3D}) or Cypress cyusb3.sys ({AE18AA60-7F6A-11D4-97DD-00010229B959}) without switching drivers.
