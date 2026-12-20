@@ -151,10 +151,11 @@ set_false_path -from $unused_inputs
 set slow_outputs [get_ports {HC2A_UART_TXD LC_UART_TXD[*] FPGA_RS232A_TXD FPGA_RS485_TXD_L FPGA_RS485_DERE_L FPGA_RS422_TXD_L FPGA_UART_TXD_L FPGA_UART_EN_L RS232_PHY_FORCEON FPGA_RS232B_TXD MOTOR_PUL MOTOR_DIR MOTOR_ENA I2C_SCL I2C_SDA dac_ldac_n[*] ADC_ADC3660_SEN ADC_ADC3660_SCLK ADC_ADC3660_SDIO ADC_ADC3660_RST ADC_ADC3660_SYNC ADC_ADC3660_DCLKIN ADC_ADC3660_CLKP ADC_ADC3660_CLKN CYUSB_RSTN}]
 set_output_delay -clock board25 -max 10.000 $slow_outputs
 set_output_delay -clock board25 -min -1.000 $slow_outputs
-# all_registers -clock_pins also returns INBUF/OSC_EN and ODDRE1/CLKDIV in
-# Vivado2020.2, which cause illegal path segmentation. These slow outputs
-# originate in ordinary FD* fabric flops, so select only their real C pins.
-set slow_launch_clocks [get_pins -of_objects [get_cells -hier -filter {REF_NAME =~ FD*}] -filter {REF_PIN_NAME == C}]
+# Limit the launch set to flops that actually drive these pads (including
+# tristate enables). Use only FD* C pins to avoid segmenting timing paths.
+set slow_starts [all_fanin -flat -startpoints_only -only_cells -to $slow_outputs]
+set slow_launch_clocks [get_pins -of_objects [filter $slow_starts {REF_NAME =~ FD*}] -filter {REF_PIN_NAME == C}]
+if {![llength $slow_launch_clocks]} {error "Missing slow output launch clocks"}
 set_max_delay 20 -datapath_only -from $slow_launch_clocks -to $slow_outputs
 # Asynchronous assertion is intentional; all receiving clock domains release
 # through synchronizers. Recovery/removal on those reset pins is not setup IO.
