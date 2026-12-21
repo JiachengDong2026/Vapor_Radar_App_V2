@@ -1,7 +1,8 @@
 module sync_fifo #(
     parameter integer WIDTH = 32,
     parameter integer DEPTH = 16,
-    parameter integer ALMOST_FULL_THRESHOLD = DEPTH-2
+    parameter integer ALMOST_FULL_THRESHOLD = DEPTH-2,
+    parameter integer REGISTERED_READ = 0
 )(
     input  wire                 clk,
     input  wire                 rst_n,
@@ -44,7 +45,21 @@ module sync_fifo #(
     assign almost_full = (level >= ALMOST_FULL_THRESHOLD);
     assign s_ready     = !full;
     assign m_valid     = !empty;
-    assign m_data      = mem[rd_ptr];
+    generate if (REGISTERED_READ) begin : prefetch
+        // Synchronous BRAM read with the same first-word fall-through contract.
+        // Bypass a write to an empty queue or replacement of the sole word.
+        wire [ADDR_W-1:0] head = !do_read ? rd_ptr : (rd_ptr == DEPTH-1 ? 0 : rd_ptr+1'b1);
+        reg [WIDTH-1:0] ram_data, forwarded;
+        reg bypass;
+        always @(posedge clk) begin
+            ram_data <= mem[head];
+            forwarded <= s_data;
+            bypass <= do_write && head == wr_ptr;
+        end
+        assign m_data = bypass ? forwarded : ram_data;
+    end else begin : direct
+        assign m_data = mem[rd_ptr];
+    end endgenerate
 
     // Keep the RAM write port free of asynchronous reset for RAM inference.
     // Only pointers/occupancy reset; stale memory is never visible as valid.

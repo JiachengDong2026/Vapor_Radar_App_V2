@@ -51,7 +51,8 @@ module msg_stream_fifo #(
     sync_fifo #(
         .WIDTH(PACK_W),
         .DEPTH(DEPTH),
-        .ALMOST_FULL_THRESHOLD(ALMOST_FULL_THRESHOLD)
+        .ALMOST_FULL_THRESHOLD(ALMOST_FULL_THRESHOLD),
+        .REGISTERED_READ(DEPTH >= 4096)
     ) u_fifo (
         .clk(clk), .rst_n(rst_n),
         .s_valid(s_valid), .s_ready(s_ready), .s_data(s_pack),

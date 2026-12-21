@@ -6,6 +6,34 @@ module tb_predev_common;
     reg clk2;
     wire clk;
     wire rst_n;
+    // Compare both FWFT implementations through wrap, stalls and reset.
+    reg fifo_reset_n = 0, put = 0, take = 0;
+    reg [31:0] stimulus = 0;
+    wire [31:0] head [0:1];
+    wire [1:0] ready, valid;
+    genvar k;
+    generate for (k=0; k<2; k=k+1) begin : fifo_compare
+        sync_fifo #(.DEPTH(5), .REGISTERED_READ(k)) queue (
+            .clk(clk), .rst_n(fifo_reset_n), .s_valid(put), .s_ready(ready[k]),
+            .s_data(stimulus), .m_valid(valid[k]), .m_ready(take), .m_data(head[k]),
+            .full(), .empty(), .almost_full(), .level(), .full_stall_pulse()
+        );
+    end endgenerate
+    integer step;
+    initial begin
+        wait (rst_n);
+        for (step=0; step<64; step=step+1) begin
+            @(negedge clk);
+            if (ready[0] !== ready[1] || valid[0] !== valid[1] ||
+                (valid[0] && head[0] !== head[1]))
+                $fatal(1, "FWFT mismatch step %d", step);
+            fifo_reset_n = (step != 30);
+            put = (step % 16 < 10);
+            take = (step % 16 >= 8 || step % 16 == 1);
+            stimulus = step + 1;
+        end
+    end
+
 
     // ------------------------------------------------------------------
     // Clock / reset and time reference stubs.
@@ -438,6 +466,7 @@ module tb_predev_common;
         end
         af_rd_ready = 1'b0;
 
+        wait (step == 64);
         $display("PREDEV_COMMON_V12_PASS");
         $finish;
     end

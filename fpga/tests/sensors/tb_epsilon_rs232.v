@@ -9,7 +9,7 @@ module tb_epsilon_rs232;
     wire tx,mv,ms,ml,online,tag_valid;
     wire [31:0] md,mc,mf,errs,drops,level;
     wire [3:0] mk;wire [15:0] src,msg;wire [63:0] ts,tag;
-    epsilon_rs232 #(.SYS_CLK_HZ(25000000))dut(
+    epsilon_rs232 #(.SYS_CLK_HZ(25000000),.FIFO_DEPTH(4096))dut(
         .sys_clk(clk),.rst_sys_n(rst),.uart_rxd(rx),.uart_txd(tx),
         .timestamp_now(now),.time_sync_valid(1'b1),.time_sync_seq(32'd9),.sync_event_pulse(sync_pulse),
         .gnss_time_tag(tag),.gnss_time_tag_valid(tag_valid),
@@ -105,19 +105,23 @@ module tb_epsilon_rs232;
         repeat(100)@(negedge clk);
         if(packets!=5)$fatal(1,"valid packet count %d",packets);
         ready=0;
-        for(p=0;p<6;p=p+1)send_frame('h40,255,0);
+        // 263 bytes take 66 beats. 62 complete records fit; the 63rd does not.
+        for(p=0;p<62;p=p+1)send_frame('h40,255,0);
+        repeat(100)@(negedge clk);
+        if(drops!=0 || level!=4092)$fatal(1,"deep buffering %d %d",drops,level);
+        for(p=0;p<3;p=p+1)send_frame('h40,255,0);
         if(drops!=3)$fatal(1,"atomic overflow count %d",drops);
-        ready=1;repeat(500)@(negedge clk);
-        if(packets!=8)$fatal(1,"truncated overflow record");
+        ready=1;repeat(4200)@(negedge clk);
+        if(packets!=67)$fatal(1,"truncated overflow record");
         wr('h6214,0,0);wr('h6218,0,0);send_frame('h40,255,0);repeat(100)@(negedge clk);
-        if(packets!=8)$fatal(1,"filter");
+        if(packets!=67)$fatal(1,"filter");
         wr('h621c,0,0);for(i=7;i<109;i=i+1)bytes[i]=0;bytes[22]=8'h42;
         send_frame('h50,102,0);send_frame('h50,102,1);
-        if(nav_count!=expected_nav_count || nav_count!=3 || packets!=8)$fatal(1,"nav independent mask/forward/CRC");
+        if(nav_count!=expected_nav_count || nav_count!=3 || packets!=67)$fatal(1,"nav independent mask/forward/CRC");
         @(negedge clk);sync_pulse=1;@(negedge clk);sync_pulse=0;
         serial('hfc);serial('h41);repeat(260000)@(negedge clk);if(!errs[0])$fatal(1,"gap timeout");
         wr('h6204,2,0);repeat(10)@(negedge clk);if(level||drops||tag_valid)$fatal(1,"reset");
         $display("EPSILON_FDILINK_REGRESSION_PASS packets=%0d UTC=%0d",packets,tags);$finish;
     end
-    initial begin #100000000;$fatal(1,"watchdog packets=%d errors=%h",packets,errs);end
+    initial begin #450000000;$fatal(1,"watchdog packets=%d errors=%h",packets,errs);end
 endmodule

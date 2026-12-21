@@ -9,7 +9,10 @@ module adc_cycle_framer #(
     parameter [15:0] SOURCE_ID=16'h0020,
     parameter [15:0] ADC_BITS=16'd24,
     parameter [31:0] SAMPLE_FORMAT=0,
-    parameter integer BANK_BITS=3
+    parameter integer BANK_BITS=4,
+    // Dual AD4630 words are sign-extended on capture. Store only their native
+    // bits, then restore the signed 32-bit wire value at the BRAM output.
+    parameter integer STORAGE_BITS=32
 )(
     input wire sys_clk,rst_sys_n,enable,flush,
     input wire [31:0] sample_rate_hz,
@@ -34,8 +37,8 @@ module adc_cycle_framer #(
     function integer clog2;input integer n;integer t;begin t=n-1;for(clog2=0;t>0;clog2=clog2+1)t=t>>1;end endfunction
     localparam AW=clog2(MAX_SAMPLES);
     localparam BANKS=1<<BANK_BITS;
-    (* ram_style="block" *) reg [31:0] memory [0:BANKS*MAX_SAMPLES-1];
-    reg [31:0] memory_data;
+    (* ram_style="block" *) reg [STORAGE_BITS-1:0] memory [0:BANKS*MAX_SAMPLES-1];
+    reg signed [STORAGE_BITS-1:0] memory_data;
     reg [BANKS-1:0] bank_ready;
     reg capture_active,seen_cycle;
     reg [BANK_BITS-1:0] capture_bank,next_bank,read_bank;
@@ -99,7 +102,7 @@ module adc_cycle_framer #(
         end else m_data=memory_data;
     end
     always @(posedge sys_clk)begin
-        if(rst_sys_n && write_mem)memory[write_address]<=s_data;
+        if(rst_sys_n && write_mem)memory[write_address]<=s_data[STORAGE_BITS-1:0];
         memory_data<=memory[read_address];
     end
     integer k;

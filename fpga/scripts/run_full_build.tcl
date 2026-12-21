@@ -247,7 +247,9 @@ if {[catch {
         opt_design
         report_timing -delay_type max -max_paths 30 -nworst 1 -path_type full_clock_expanded -file "$out/optimized_worst30.rpt"
         write_checkpoint -force "$out/optimized.dcp"
-        place_design
+        # Spread routing demand around the dual RAW memories without changing
+        # clocks or exceptions. Default placement congests the SYS fabric.
+        place_design -directive AltSpreadLogic_medium
         report_timing -delay_type max -max_paths 30 -nworst 1 -path_type full_clock_expanded -file "$out/placed_worst30.rpt"
         write_checkpoint -force "$out/placed.dcp"
         phys_opt_design

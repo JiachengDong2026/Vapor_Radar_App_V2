@@ -4,7 +4,7 @@
 // SDA/SCL drive_low outputs feed top-level open-drain IOBUF controls.
 module member3_sensor_bank #(
     parameter integer SYS_CLK_HZ=100000000,FIFO_DEPTH=256,PTB_BOOT_MS=2000,EPSILON_PASSIVE_MS=2500,
-    parameter integer HC2A_ENABLE=1,HC2A_DEFAULT_ADDRESS=99
+    parameter integer HC2A_ENABLE=1,HC2A_DEFAULT_ADDRESS=99,EPSILON_FIFO_DEPTH=FIFO_DEPTH
 )(
     input wire sys_clk,rst_sys_n,
     input wire [63:0] timestamp_now,input wire time_sync_valid,input wire [31:0] time_sync_seq,
@@ -161,7 +161,7 @@ module member3_sensor_bank #(
         .drop_count(device_drop_count[32+:32]),
         .fifo_level(device_fifo_level[32+:32]));
     end endgenerate
-    epsilon_rs232 #(.SYS_CLK_HZ(SYS_CLK_HZ),.FIFO_DEPTH(FIFO_DEPTH),.PASSIVE_MS(EPSILON_PASSIVE_MS)) u_2(
+    epsilon_rs232 #(.SYS_CLK_HZ(SYS_CLK_HZ),.FIFO_DEPTH(EPSILON_FIFO_DEPTH),.PASSIVE_MS(EPSILON_PASSIVE_MS)) u_2(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_sys_n),
         .timestamp_now(timestamp_now),

@@ -344,7 +344,8 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         for(n=0;n<2;n=n+1)begin capture_count[n]=0;last_capture[n]=0;stop_cycle[n]=32'hffffffff;end
         for(n=0;n<128;n=n+1)cycle_tick[n]=0;
         wait(CYUSB_RSTN);repeat(50)@(negedge CLK_FPGA_25MHZ);
-        write_reg(32'h002c,0,0);write_reg(32'h0030,32'h00030000,0);write_reg(32'h0050,3,0);
+        // Admit periodic P2 status as this test now runs beyond 10 ms.
+        write_reg(32'h002c,2,0);write_reg(32'h0030,32'h00030000,0);write_reg(32'h0050,3,0);
         write_reg(32'h403c,1,0);write_reg(32'h413c,1,0);
         write_reg(32'h2010,1000000,1);write_reg(32'h2110,2000000,1);
         write_reg(32'h501c,100000,0);write_reg(32'h511c,100000,0);
@@ -358,11 +359,11 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         $display("ADC_TOP_FIRST_FRAMES_PASS time=%t",$time);
         // The original stall must no longer exhaust either cycle queue.
         // RAW0 still truncates each 1000-point scan to the test's 512-point limit.
-        host_stall=1;#4400000;
+        host_stall=1;#6400000;
         if(dut.raw0_cycle_drops!==0 || dut.raw1_cycle_drops!==0 || dut.raw1_drop_count!==0)
             $fatal(1,"short GPIF stall dropped a scan");
         // Keep the sink blocked until the faster RAW1 queue really fills.
-        #2000000;host_stall=0;#1850000;
+        #2600000;host_stall=0;#2850000;
         stop_sequence=command_sequence+1;acquisition(7);
         wait(stop_completed);repeat(50000)@(negedge CLK_FPGA_25MHZ);
         for(n=0;n<4;n=n+1)begin
@@ -388,13 +389,13 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         read_reg(32'h4024);if(read_value!==0)$fatal(1,"unexpected ADC0 front-end drops %0d",read_value);
         read_reg(32'h4124);if(read_value!==0)$fatal(1,"unexpected ADC1 front-end drops %0d",read_value);
         read_reg(32'h701c);
-        if(read_value!==dut.raw0_drop_count+dut.raw1_drop_count || read_value!==dut.total_drops)
-            $fatal(1,"unexpected non-RAW drops under host stall: displayed=%0d total=%0d",read_value,dut.total_drops);
         $display("STREAM drops RAW=%0d/%0d gate=%0d device=%0d forced=%0d format=%0d total=%0d",
             dut.raw0_drop_count,dut.raw1_drop_count,dut.gate_drop_total,dut.device_drop_total,
             dut.forced_clear_count,dut.packet_errors,dut.total_drops);
+        if(read_value!==dut.raw0_drop_count+dut.raw1_drop_count || read_value!==dut.total_drops)
+            $fatal(1,"unexpected non-RAW drops under host stall: displayed=%0d total=%0d",read_value,dut.total_drops);
         if(dut.protocol_errors!=0||dut.crc_errors!=0||dut.packet_errors!=0)$fatal(1,"protocol errors");
         $display("tb_vapor_ad4630_dual_integration_PASS GPIF_HZ=%d SYS_HZ=100000000 DQ_MAX_NS=7 FLAG_MAX_NS=8 responses=%d frames=%d RAW=%d/%d DILA=%d/%d partial=%d/%d/%d/%d capture=%d/%d CRC_all STOP_idle pin_models pressure",GPIF_TEST_HZ,responses,frame_count,counts[0],counts[1],counts[2],counts[3],partial_count[0],partial_count[1],partial_count[2],partial_count[3],capture_count[0],capture_count[1]);$finish;
     end
-    initial begin #15000000;$fatal(1,"ADC top timeout resp=%d seq=%d frames=%d counts=%d/%d/%d/%d state=%d",responses,command_sequence,frame_count,counts[0],counts[1],counts[2],counts[3],dut.u_actions.state);end
+    initial begin #24000000;$fatal(1,"ADC top timeout resp=%d seq=%d frames=%d counts=%d/%d/%d/%d state=%d",responses,command_sequence,frame_count,counts[0],counts[1],counts[2],counts[3],dut.u_actions.state);end
 endmodule
