@@ -56,6 +56,10 @@ module status_manager #(
     end
     reg [31:0] timer,online_mask;
     reg periodic_pending;
+    // Budget the registered event still entering the FIFO and reserve one
+    // slot for motor_done. Under backpressure sample current state on resume,
+    // not a backlog of obsolete 1400/1401 snapshots.
+    wire status_room=queue_level[95:64] < (event_valid[2] ? QUEUE_DEPTH-2 : QUEUE_DEPTH-1);
     integer index,k;
     wire [31:0] observed_error=module_errors[index*32 +: 32];
     wire [31:0] observed_status=module_status[index*32 +: 32];
@@ -127,11 +131,11 @@ module status_manager #(
                 event_valid[2]<=1;event_source[2]<=16'h47;event_msg[2]<=16'h1300;
                 event_timestamp[2]<=timestamp_now;event_flags[2]<=common_flags|(motor_errors!=0?32'h10:0);event_type[2]<=8'h11;
                 event_payload[2]<={96'd0,motor_errors,motor_remaining,motor_position,motion_id,32'd1};
-            end else if(periodic_pending)begin
+            end else if(status_room && periodic_pending)begin
                 periodic_pending<=0;event_valid[2]<=1;event_source[2]<=1;event_msg[2]<=16'h1400;
                 event_timestamp[2]<=timestamp_now;event_flags[2]<=common_flags;event_type[2]<=8'h12;
                 event_payload[2]<={reset_reason,total_drop_count,event_drop_count,32'd0,online_mask,error_summary,system_status,32'd1};
-            end else if(observed_status!=previous_status[index])begin
+            end else if(status_room && observed_status!=previous_status[index])begin
                 previous_status[index]<=observed_status;
                 event_valid[2]<=1;event_source[2]<=source_for_page(observed_page);event_msg[2]<=16'h1401;
                 event_timestamp[2]<=timestamp_now;event_flags[2]<=common_flags;event_type[2]<=8'h12;

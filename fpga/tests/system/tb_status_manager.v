@@ -13,6 +13,8 @@ module tb_status_manager;
     reg limit=0;
     wire [31:0] suppressed;
     wire [95:0] parts;
+    reg latest_status=0,fresh_periodic=0;
+    reg [63:0] resume_tick;
     status_manager #(.N(3),.STATUS_INTERVAL_TICKS(32),.QUEUE_DEPTH(4),.PAGE_MAP(24'h401000)) dut(
       .sys_clk(clk),.rst_sys_n(rst),.timestamp_now(tick),.time_sync_valid(1'b1),.module_status(statuses),.module_errors(errors),
       .module_present(3'b111),.system_status(32'd7),.total_drop_count(32'd9),.reset_reason(32'd1),
@@ -45,6 +47,10 @@ module tb_status_manager;
             if(word_index[j]==2 && data[95:64]!==-32'd7)$fatal(1,"motor position");
             if(last[j])motor_frames=motor_frames+1;
           end
+          if(j==2 && msg[47:32]=='h1401 && word_index[j]==2 && data[95:64]==32'h53 && source[47:32]==16'h20)
+            latest_status=1;
+          if(j==2 && msg[47:32]=='h1400 && sof[j] && ts[191:128]>=resume_tick)
+            fresh_periodic=1;
           if(last[j])begin word_index[j]=0;frames[j]=frames[j]+1;end else word_index[j]=word_index[j]+1;
         end
       end
@@ -55,9 +61,16 @@ module tb_status_manager;
       repeat(40)@(negedge clk);if(summary!=2 || frames[0]!=1)$fatal(1,"summary self feedback / duplicate error");
       errors[63:32]=6;repeat(30)@(negedge clk);errors[63:32]=0;repeat(8)@(negedge clk);errors[63:32]=2;
       for(i=0;i<6;i=i+1)begin @(negedge clk);sp=1;seq=100+i;st=(100+i)*100;tag=1000100+i;gv=i%2==0;@(negedge clk);sp=0;end
-      repeat(100)@(negedge clk);release_queues=1;repeat(150)@(negedge clk);
+      // No host reader: 3 initial changes + 2066 periods overflowed DEPTH=4 by 2065.
+      while(tick<2066*32+6)@(negedge clk);
+      if(parts[95:64]!==0)$fatal(1,"idle P2 overflow %0d",parts[95:64]);
+      statuses[95:64]=32'h1b;repeat(10)@(negedge clk);statuses[95:64]=32'h53;
+      repeat(10)@(negedge clk);mdone=1;@(negedge clk);mdone=0;repeat(3)@(negedge clk);
+      if(parts[95:64]!==0 || level[95:64]!==4)$fatal(1,"no P2 space for motor completion");
+      resume_tick=tick;release_queues=1;repeat(150)@(negedge clk);
+      if(!latest_status || !fresh_periodic || motor_frames!=1 || parts[95:64]!==0)$fatal(1,"P2 refresh after stall");
       if(frames[0]!=3 || frames[1]!=4 || drops<2)$fatal(1,"queue counts error=%0d time=%0d drop=%0d",frames[0],frames[1],drops);
-      mdone=1;@(negedge clk);mdone=0;wait(motor_frames==1);
+      mdone=1;@(negedge clk);mdone=0;wait(motor_frames==2);
       if(parts[63:32]!==2 || drops!==parts[31:0]+parts[63:32]+parts[95:64] || suppressed!==0)$fatal(1,"P1 accounting");
       // Feed a burst, explicitly block P1; do not disturb TIME itself.
       @(negedge clk);release_queues=0;limit=1;gv=0;sp=1;
@@ -65,7 +78,9 @@ module tb_status_manager;
       if(suppressed!==22 || parts[63:32]!==6)$fatal(1,"burst limit %d P1 %d",suppressed,parts[63:32]);
       gv=1;sp=1;@(negedge clk);sp=0;repeat(3)@(negedge clk);
       if(suppressed!==22 || parts[63:32]!==7)$fatal(1,"tagged PPS blocked");
+      mdone=1;repeat(6)@(negedge clk);mdone=0;repeat(3)@(negedge clk);
+      if(parts[95:64]<2 || drops!==parts[95:64]+7)$fatal(1,"real P2 overflow not counted");
       $display("tb_status_manager_PASS error_events=%0d time_events=%0d drops=%0d",frames[0],frames[1],drops);$finish;
     end
-    initial begin #100000;$fatal(1,"timeout");end
+    initial begin #1000000;$fatal(1,"timeout");end
 endmodule
