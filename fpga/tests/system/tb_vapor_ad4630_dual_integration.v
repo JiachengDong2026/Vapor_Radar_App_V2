@@ -356,7 +356,13 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         acquisition(6);$display("ADC_TOP_START_PASS time=%t",$time);
         wait(counts[0]>0&&counts[1]>0&&counts[2]>0&&counts[3]>0);
         $display("ADC_TOP_FIRST_FRAMES_PASS time=%t",$time);
-        host_stall=1;#4400000;host_stall=0;#1850000;
+        // The original stall must no longer exhaust either cycle queue.
+        // RAW0 still truncates each 1000-point scan to the test's 512-point limit.
+        host_stall=1;#4400000;
+        if(dut.raw0_cycle_drops!==0 || dut.raw1_cycle_drops!==0 || dut.raw1_drop_count!==0)
+            $fatal(1,"short GPIF stall dropped a scan");
+        // Keep the sink blocked until the faster RAW1 queue really fills.
+        #2000000;host_stall=0;#1850000;
         stop_sequence=command_sequence+1;acquisition(7);
         wait(stop_completed);repeat(50000)@(negedge CLK_FPGA_25MHZ);
         for(n=0;n<4;n=n+1)begin

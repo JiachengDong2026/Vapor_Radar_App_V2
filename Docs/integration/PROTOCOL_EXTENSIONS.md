@@ -26,7 +26,9 @@
 
 默认每 fragment 最多 2040 点，payload 最多 8192 字节。周期元数据来自 ADC FIFO 中保存的 capture_cycle_id/cycle_timestamp；不使用发送时的当前 WMS 周期。一个周期各分片共享时间戳、cycle_id 和聚合 flags。
 
-每路两个完整周期 bank。建议系统 ADC0 每 bank 16384 点、ADC1 每 bank 131072 点，对应默认 1 MSPS/12.5 MSPS、100 Hz 扫描周期；系统集成时须核对实际采样率。超过 bank 容量保留前缀并置 OVERFLOW_SINCE_LAST/PARTIAL_DATA、累计丢点；两 bank 都占用则丢弃整个新周期，不在释放 bank 后接收该周期尾部。更低扫描频率可超过片上容量，必须查询丢点计数并调整配置。
+2026-12-21：双 AD4630 顶层每路使用 8 个按采集顺序轮转的周期 bank，每 bank 16384 点。非双 AD4630 配置仍为每路 2 个 bank，ADC0/ADC1 每 bank 分别为 16384/131072 点。以 1 MSPS、100 Hz、空队列起步为例，双 AD4630 每路能缓存 8 个 10000 点周期（含正在采集及正在发送的周期），并非任意时刻都能承受 80 ms 堵塞。
+
+只有最后一片的末字握手才释放 bank，同拍可接收新周期首点。首点到来仍无可用 bank 时整周期丢弃，即使中途释放也不拼接周期尾部。单周期超过 bank 容量则保留前缀并置 OVERFLOW_SINCE_LAST/PARTIAL_DATA。两类丢点均按采样点计入 `0x7054/0x7058` 和 `0x701C`；完全丢弃的周期没有可供检查的帧质量标志。
 
 RAW mask 关闭时完成当前已存储前缀并置 PARTIAL_DATA；重新打开时跳过已观察到的当前周期尾部，等待下一 capture cycle。STOP/flush 在最后一个有效 capture 标签样点后空闲 1024 个 sys_clk，再提交半周期，保留既有 FIFO 输出以便排空。
 

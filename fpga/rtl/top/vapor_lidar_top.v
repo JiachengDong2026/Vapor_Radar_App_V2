@@ -581,7 +581,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .remaining(motor_remaining),
         .error_status(motor_errors)
     );
-    adc_cycle_framer #(.MAX_SAMPLES(RAW0_MAX_SAMPLES),.SOURCE_ID(16'h0020),.ADC_BITS(24)) u_raw0(
+    adc_cycle_framer #(.BANK_BITS(DUAL_AD4630 ? 3 : 1),.MAX_SAMPLES(RAW0_MAX_SAMPLES),.SOURCE_ID(16'h0020),.ADC_BITS(24)) u_raw0(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_stream_n),
         .enable(raw_stream_mask[32] && global_enable && stream_enable && usb_enable && !reset_pending),
@@ -612,7 +612,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .buffered_samples(raw0_level)
     );
     assign channel_idle[0]=raw0_idle && raw0_level==0 && dila0_idle && !dila_valid[0] && !raw_valid[0];
-    adc_cycle_framer #(.MAX_SAMPLES(RAW1_MAX_SAMPLES),.SOURCE_ID(16'h0021),.ADC_BITS(DUAL_AD4630 ? 24 : 16)) u_raw1(
+    adc_cycle_framer #(.BANK_BITS(DUAL_AD4630 ? 3 : 1),.MAX_SAMPLES(RAW1_MAX_SAMPLES),.SOURCE_ID(16'h0021),.ADC_BITS(DUAL_AD4630 ? 24 : 16)) u_raw1(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_stream_n),
         .enable(raw_stream_mask[33] && global_enable && stream_enable && usb_enable && !reset_pending),

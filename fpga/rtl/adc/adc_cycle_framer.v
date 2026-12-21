@@ -1,6 +1,6 @@
 `default_nettype none
 // Capture-tagged samples are framed by their stored cycle id, never live WMS
-// phase. Two independent cycle banks decouple the unthrottled input from USB.
+// phase. A FIFO of cycle banks decouples the unthrottled input from USB.
 module adc_cycle_framer #(
     parameter integer MAX_SAMPLES=16384,
     parameter integer FRAGMENT_SAMPLES=2040,
@@ -8,7 +8,8 @@ module adc_cycle_framer #(
     parameter integer FLUSH_IDLE_TICKS=1024,
     parameter [15:0] SOURCE_ID=16'h0020,
     parameter [15:0] ADC_BITS=16'd24,
-    parameter [31:0] SAMPLE_FORMAT=0
+    parameter [31:0] SAMPLE_FORMAT=0,
+    parameter integer BANK_BITS=3
 )(
     input wire sys_clk,rst_sys_n,enable,flush,
     input wire [31:0] sample_rate_hz,
@@ -32,24 +33,26 @@ module adc_cycle_framer #(
 );
     function integer clog2;input integer n;integer t;begin t=n-1;for(clog2=0;t>0;clog2=clog2+1)t=t>>1;end endfunction
     localparam AW=clog2(MAX_SAMPLES);
-    (* ram_style="block" *) reg [31:0] memory [0:2*MAX_SAMPLES-1];
+    localparam BANKS=1<<BANK_BITS;
+    (* ram_style="block" *) reg [31:0] memory [0:BANKS*MAX_SAMPLES-1];
     reg [31:0] memory_data;
-    reg [1:0] bank_ready;
-    reg capture_active,capture_bank,seen_cycle;
+    reg [BANKS-1:0] bank_ready;
+    reg capture_active,seen_cycle;
+    reg [BANK_BITS-1:0] capture_bank,next_bank,read_bank;
     reg [31:0] capture_id;
-    reg [AW:0] bank_count [0:1];
-    reg [31:0] bank_id [0:1],bank_flags [0:1],bank_rate [0:1];
-    reg [63:0] bank_timestamp [0:1];
-    reg [15:0] bank_chunks [0:1];
+    reg [AW:0] bank_count [0:BANKS-1];
+    reg [31:0] bank_id [0:BANKS-1],bank_flags [0:BANKS-1],bank_rate [0:BANKS-1];
+    reg [63:0] bank_timestamp [0:BANKS-1];
+    reg [15:0] bank_chunks [0:BANKS-1];
     reg [31:0] chunk_points,idle_ticks;
     reg flush_pending,flush_previous;
     wire flush_event=flush && !flush_previous;
-    reg tx_active,read_bank,read_prefer,schema_v2;
+    reg tx_active,schema_v2;
     reg [31:0] first_sample,fragment_size,word_index;
     reg [15:0] fragment_index;
     reg write_mem;
-    reg [AW:0] write_address,read_address;
-    integer free_bank,read_choice;
+    reg [AW+BANK_BITS-1:0] write_address,read_address;
+    reg [31:0] level;
     wire sample_event=s_valid && s_capture_phase_valid && enable;
     wire new_cycle=!seen_cycle || s_capture_cycle_id!=capture_id;
     wire [31:0] sample_flags=32'd3 | (s_capture_time_sync_valid?32'd4:0) | ((|s_flags[1:0])?32'h10:0);
@@ -64,18 +67,16 @@ module adc_cycle_framer #(
     assign m_timestamp=bank_timestamp[read_bank];
     assign m_cycle_id=bank_id[read_bank];
     assign m_flags=bank_flags[read_bank];
-    assign buffered_samples=(bank_ready[0] || (capture_active && !capture_bank)?bank_count[0]:0)+
-                            (bank_ready[1] || (capture_active && capture_bank)?bank_count[1]:0);
+    // Allocate and retire in FIFO order. A stalled final word still owns
+    // its bank; on acceptance its data is already in the BRAM output register.
+    wire final_fragment=first_sample+fragment_size==bank_count[read_bank];
+    wire retire=tx_active && m_ready && m_last && final_fragment;
+    wire space_available=!bank_ready[next_bank] || (retire && read_bank==next_bank);
+    assign buffered_samples=level;
     always @* begin
-        free_bank=-1;
-        if(!bank_ready[0] && !(capture_active && !capture_bank))free_bank=0;
-        else if(!bank_ready[1] && !(capture_active && capture_bank))free_bank=1;
-        read_choice=-1;
-        if(bank_ready[read_prefer])read_choice=read_prefer;
-        else if(bank_ready[!read_prefer])read_choice=!read_prefer;
         write_mem=0;write_address=0;
         if(sample_event)begin
-            if(new_cycle && free_bank>=0)begin write_mem=1;write_address=free_bank*MAX_SAMPLES;end
+            if(new_cycle && space_available)begin write_mem=1;write_address=next_bank*MAX_SAMPLES;end
             else if(!new_cycle && capture_active && bank_count[capture_bank]<MAX_SAMPLES)begin
                 write_mem=1;write_address=capture_bank*MAX_SAMPLES+bank_count[capture_bank];
             end
@@ -104,15 +105,17 @@ module adc_cycle_framer #(
     integer k;
     always @(posedge sys_clk or negedge rst_sys_n)begin
         if(!rst_sys_n)begin
-            bank_ready<=0;capture_active<=0;capture_bank<=0;seen_cycle<=0;capture_id<=0;
-            chunk_points<=0;idle_ticks<=0;tx_active<=0;read_bank<=0;read_prefer<=0;schema_v2<=0;
+            bank_ready<=0;capture_active<=0;capture_bank<=0;next_bank<=0;level<=0;seen_cycle<=0;capture_id<=0;
+            chunk_points<=0;idle_ticks<=0;tx_active<=0;read_bank<=0;schema_v2<=0;
             flush_pending<=0;flush_previous<=0;
             first_sample<=0;fragment_size<=0;word_index<=0;fragment_index<=0;
             drop_count<=0;cycle_drop_count<=0;frame_count<=0;
-            for(k=0;k<2;k=k+1)begin
+            for(k=0;k<BANKS;k=k+1)begin
                 bank_count[k]<=0;bank_id[k]<=0;bank_flags[k]<=0;bank_rate[k]<=0;bank_timestamp[k]<=0;bank_chunks[k]<=0;
             end
         end else begin
+            // Include the entire in-flight bank until its last fragment drains.
+            level<=level+write_mem-(retire ? bank_count[read_bank] : 0);
             flush_previous<=flush;
             if(flush_event)flush_pending<=1;
             // While masked off, track boundaries so enabling midway through a
@@ -125,10 +128,11 @@ module adc_cycle_framer #(
                 if(new_cycle)begin
                     seen_cycle<=1;capture_id<=s_capture_cycle_id;
                     if(capture_active)bank_ready[capture_bank]<=1;
-                    if(free_bank>=0)begin
-                        capture_active<=1;capture_bank<=free_bank;bank_count[free_bank]<=1;chunk_points<=1;
-                        bank_id[free_bank]<=s_capture_cycle_id;bank_timestamp[free_bank]<=s_cycle_timestamp;
-                        bank_flags[free_bank]<=sample_flags;bank_rate[free_bank]<=sample_rate_hz;bank_chunks[free_bank]<=1;
+                    if(space_available)begin
+                        next_bank<=next_bank+1'b1;
+                        capture_active<=1;capture_bank<=next_bank;bank_count[next_bank]<=1;chunk_points<=1;
+                        bank_id[next_bank]<=s_capture_cycle_id;bank_timestamp[next_bank]<=s_cycle_timestamp;
+                        bank_flags[next_bank]<=sample_flags;bank_rate[next_bank]<=sample_rate_hz;bank_chunks[next_bank]<=1;
                     end else begin
                         capture_active<=0;drop_count<=drop_count+1'b1;cycle_drop_count<=cycle_drop_count+1'b1;
                     end
@@ -157,17 +161,17 @@ module adc_cycle_framer #(
                     capture_active<=0;idle_ticks<=0;flush_pending<=0;
                 end else idle_ticks<=idle_ticks+1'b1;
             end else idle_ticks<=0;
-            if(!tx_active && read_choice>=0)begin
-                tx_active<=1;read_bank<=read_choice;first_sample<=0;word_index<=0;fragment_index<=0;
-                schema_v2<=bank_count[read_choice]>V1_MAX_SAMPLES;
-                fragment_size<=bank_count[read_choice]>V1_MAX_SAMPLES ?
-                    (bank_count[read_choice]>FRAGMENT_SAMPLES?FRAGMENT_SAMPLES:bank_count[read_choice]):bank_count[read_choice];
+            if(!tx_active && bank_ready[read_bank])begin
+                tx_active<=1;first_sample<=0;word_index<=0;fragment_index<=0;
+                schema_v2<=bank_count[read_bank]>V1_MAX_SAMPLES;
+                fragment_size<=bank_count[read_bank]>V1_MAX_SAMPLES ?
+                    (bank_count[read_bank]>FRAGMENT_SAMPLES?FRAGMENT_SAMPLES:bank_count[read_bank]):bank_count[read_bank];
             end
             if(m_valid && m_ready)begin
                 if(m_last)begin
                     frame_count<=frame_count+1'b1;
-                    if(first_sample+fragment_size==bank_count[read_bank])begin
-                        bank_ready[read_bank]<=0;tx_active<=0;read_prefer<=!read_bank;word_index<=0;
+                    if(final_fragment)begin
+                        bank_ready[read_bank]<=0;tx_active<=0;read_bank<=read_bank+1'b1;word_index<=0;
                     end else begin
                         first_sample<=first_sample+fragment_size;fragment_index<=fragment_index+1'b1;word_index<=0;
                         fragment_size<=(bank_count[read_bank]-first_sample-fragment_size>FRAGMENT_SAMPLES)?

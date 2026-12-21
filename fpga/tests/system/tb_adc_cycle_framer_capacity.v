@@ -7,7 +7,7 @@ module tb_adc_cycle_framer_capacity;
     wire [63:0] mt;wire [3:0] keep;wire [15:0] source,msg;
     integer cycle,point,tick=0,word_index=0,fragment=0,expect_cycle=10,samples=0;
     integer first,count;reg [31:0] expected;reg [193:0] held;reg stalled=0;
-    adc_cycle_framer #(.MAX_SAMPLES(131072),.SOURCE_ID(16'h21),.ADC_BITS(16)) dut(
+    adc_cycle_framer #(.BANK_BITS(1),.MAX_SAMPLES(131072),.SOURCE_ID(16'h21),.ADC_BITS(16)) dut(
         .sys_clk(clk),.rst_sys_n(rst),.enable(1'b1),.flush(flush),.sample_rate_hz(32'd12500000),
         .s_valid(v),.s_ready(ready),.s_data(data),.s_flags(8'd0),.s_capture_cycle_id(cid),.s_cycle_timestamp(ts),
         .s_capture_phase_valid(1'b1),.s_capture_time_sync_valid(1'b1),
