@@ -165,3 +165,14 @@ USB Boot 调试时先加载 FPGA BIT，再把 GP01 IMG 下载至 FX3 RAM。128 K
 
 
 2026-10-27：组合导航CON22 PPS频率校准/显式UTC锚点与DM422整机控制集成，详见 [接线、寄存器与验证说明](Docs/integration/GNSS_PPS_DM422_20261027.md)。USB控制脚本：`host/gnss_motor_control.py`（默认status只读；不加载独立电机镜像）。
+
+### Verilator 缓存及单周期 ADC 回放
+
+`$launcher` 指向 Verilator 可执行文件或 Windows 启动脚本。使用仓库外可信缓存，每次指定新的输出目录。升级外部工具链或运行库后请换缓存目录。`results.json` 中的 `cache_hit` 仅表示跳过编译，测试仍然执行。
+
+```powershell
+python -B fpga/scripts/run_regression.py --verilator $launcher --cache $cache --output $out1 tb_dila_core tb_dila_quality tb_dila_numeric
+python -B fpga/scripts/run_regression.py --verilator $launcher --cache $cache --output $out2 --adc-dat $waveformDat --channel 0 --cycle 169898 --reference-hz 20000
+```
+
+回放读取 VaporView v2 `raw/waveform.dat` 中一个完整 type 4 周期（默认 CH0 第一帧；有符号 24 位、1 MS/s、100 的整数倍且最多 409600 点）。示例频率和周期请按采集记录替换。每次复位一个 DLIA 核，用默认滤波器，从样点 0 零相位按指定整数 Hz 重建参考，不代表硬件逐点相位或连续滤波历史。`replay.json` 保存输入摘要，`iq.csv` 是分帧前 10 kS/s 的有符号 I/Q 码，样点下标从 0 开始。仅在测试通过后使用结果。
