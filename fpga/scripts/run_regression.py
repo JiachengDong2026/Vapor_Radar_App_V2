@@ -1,4 +1,4 @@
-"""Run RTL testbenches with Vivado or Icarus; keep artifacts outside the repo."""
+"""Run RTL testbenches with Vivado, Icarus or Verilator; keep artifacts outside the repo."""
 import argparse, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
@@ -9,6 +9,7 @@ def main():
     simulator=ap.add_mutually_exclusive_group(required=True)
     simulator.add_argument('--vivado-bin',type=Path)
     simulator.add_argument('--iverilog-bin',type=Path)
+    simulator.add_argument('--verilator',type=Path,help='Path to Verilator executable or Windows launcher')
     ap.add_argument('tests',nargs='*')
     a=ap.parse_args(); repo=a.repo.resolve(); root=repo/'fpga'; output=a.output.resolve()
     if output.is_relative_to(repo) or output in repo.parents:
@@ -37,7 +38,8 @@ def main():
     glbl=a.vivado_bin.parent/'data/verilog/src/glbl.v' if a.vivado_bin else None
     def run(tool,args,log,timeout=3600):
         suffix=('.bat' if a.vivado_bin else '.exe') if os.name=='nt' else ''
-        cmd=[str((a.vivado_bin or a.iverilog_bin)/(tool+suffix))]+list(map(str,args))
+        exe=tool if a.verilator else (a.vivado_bin or a.iverilog_bin)/(tool+suffix)
+        cmd=[str(exe)]+list(map(str,args))
         with log.open('w',encoding='utf8') as fp:
             proc=subprocess.run(cmd,cwd=work,stdout=fp,stderr=subprocess.STDOUT,timeout=timeout)
         text=log.read_text(encoding='utf8',errors='replace')
@@ -57,6 +59,17 @@ def main():
             if a.vivado_bin:
                 run('xelab',[name,'glbl','-mt','4','-L','unisims_ver','-timescale','1ns/1ps','-s',name+'_sim'],output/(name+'_elab.log'))
                 text=run('xsim',[name+'_sim','-runall'],output/(name+'.log'))
+            elif a.verilator:
+                obj=work/('obj_'+name)
+                args=['--binary','--timing','--assert','-j','6','-Wno-fatal',
+                      '--top-module',name,'--Mdir',obj.name]+['-y',tests[name].parent.as_posix()]+['-I'+d.as_posix() for d in inc]
+                filelist=work/'verilator.f'
+                filelist.write_text(''.join('"'+p.as_posix()+'"\n' for p in sources+models+[tests[name]]))
+                run(a.verilator.resolve(),args+['-f',filelist.name],
+                    output/(name+'_compile.log'))
+                text=run(obj/('V'+name+('.exe' if os.name=='nt' else '')),[],output/(name+'.log'))
+                if '$finish' not in text or 'FAIL' in text:
+                    raise RuntimeError('Abnormal Verilator completion: '+name)
             else:
                 executable=work/(name+'.vvp')
                 # Some small wrapper benches instantiate another tb module.

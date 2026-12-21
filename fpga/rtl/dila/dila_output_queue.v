@@ -42,7 +42,7 @@ module dila_output_queue(
     wire word_ready, descriptor_ready, word_valid, descriptor_valid;
     assign s_ready = word_ready && (!s_sof || descriptor_ready);
     assign m_valid = word_valid && descriptor_valid;
-    dila_output_fifo #(.WIDTH(34), .ADDRESS_BITS(13)) words(
+    dila_output_fifo #(.WIDTH(34)) words(
         .clk(clk), .reset(reset), .s_valid(s_valid && s_ready), .s_ready(word_ready),
         .s_data({s_sof,s_last,s_data}), .m_valid(word_valid), .m_ready(m_valid && m_ready),
         .m_data({m_sof,m_last,m_data}), .busy(busy));
