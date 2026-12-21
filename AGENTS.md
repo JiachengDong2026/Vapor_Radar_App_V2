@@ -35,6 +35,13 @@ RTL 使用 Verilog-2001，保持 4 空格缩进和小写下划线模块名，文
 
 用户要求（2026-11-17）：每次交付新的下位机BIT，必须同步更新桌面一键烧录入口所用版本。使用`fpga/scripts/desktop_programmer/publish.py`，将已通过整机时序、路由及CDC复核的BIT和资格JSON发布到`D:/Project/FPGA_Programmer`，桌面入口为`FPGA_Program.cmd`。发布前核对BIT哈希，发布后执行`program.py --check`；未签核或失败构建不得覆盖当前版本。保留历史版本、previous.json及每次烧录日志。默认只加载SRAM，不写Flash；发布或烧录不包含激光/波形启用授权。详见`Docs/integration/DESKTOP_PROGRAMMER.md`。
 
+## 实板测试与配置接口优先级
+
+用户明确要求进行实板测试或加载 FPGA BIT 时，优先复用 USB 数据链路进行设备通信、状态读取、寄存器观测和采集验证，以减少现场操作时间。USB 数据链路使用 FX3 `04B4:00F1` 设备，并不等同于 FPGA 配置接口。
+
+当前仓库的 FPGA SRAM BIT 加载器只实现了 Vivado JTAG 路径，入口为 `D:/Project/FPGA_Programmer/FPGA_Program.cmd`，固定使用已核对的 Xilinx JTAG 线缆和 3 MHz TCK。只有仓库中存在经过实板验证的 USB FPGA 加载器时，才可改用 USB 配置 FPGA。识别到 FX3 USB 设备不能推断它支持直接加载 FPGA BIT，也不能为此修改协议、复位设备或写 Flash。
+
+实板测试时按以下顺序执行。先核对当前 BIT、板卡身份、FX3 USB VID/PID、设备占用状态和日志目录，再用 JTAG 加载 SRAM，随后通过 USB 读取 FPGA 状态和观测寄存器。除非用户明确要求固化启动 Flash，否则不写 Flash。测试结束保留 JTAG/USB 日志、计数起止值、BIT SHA-256 和实际硬件结果。
 ## 启动 Flash 更新
 
 明确要求固化到启动 Flash 时，本板的 U2（MT25QU256，32 MiB）默认复用同板备份并写入压缩的 SPIx4 启动镜像。桌面一键入口仍用于 SRAM 调试。
@@ -46,3 +53,4 @@ RTL 使用 Verilog-2001，保持 4 空格缩进和小写下划线模块名，文
 5. 首次使用压缩镜像或变更启动方式时，记录实际耗时，并验证从 Flash 自主启动和主电源断电冷启动，读回 DONE/EOS 与启动状态。
 
 [备份复用、压缩导出及回滚预演记录](https://github.com/JiachengDong2026/Vapor_Radar_App_V2/blob/928ba09a4fe019607679f7689d51c309653623c0/Docs/protocol/DAB6_FLASH_UPDATE_TIMING_20261129.md)
+
