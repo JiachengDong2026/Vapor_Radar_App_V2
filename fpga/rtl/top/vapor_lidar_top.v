@@ -1331,6 +1331,19 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .busy(action_busy)
     );
     assign acquisition_running=global_enable && ((|wms_running) || module_status[224] || module_status[256] || module_status[352] || module_status[384] || module_status[416] || module_status[448] || module_status[480] || module_status[512] || module_status[544]);
+    wire [95:0] event_queue_drops;
+    wire [31:0] sync_suppressed,raw_peak0,raw_peak1;
+    wire sync_limit_enable;
+    wire [511:0] raw_snapshot;
+    wire [127:0] raw_wait_counts;
+    raw_upload_monitor u_raw_monitor(
+        .sys_clk(sys_clk),.rst_sys_n(rst_stream_n),.timestamp_now(timestamp_now),
+        .raw_valid(raw_valid),.raw_ready(raw_ready),.cycle_drop_lsb({raw1_cycle_drops[0],raw0_cycle_drops[0]}),
+        .cycle0(raw0_capture_cycle_id),.cycle1(raw1_capture_cycle_id),.level0(raw0_level),.level1(raw1_level),
+        .arb_valid(arb_valid),.arb_ready(arb_ready),.packet_valid(packet_valid),.packet_ready(packet_ready),
+        .flag_a(link_sync[1]),.tx_level(tx_level[11:0]),.tx_words(sys_gpif_counters[31:0]),
+        .gpif_stalls(sys_gpif_counters[159:128]),.snapshot(raw_snapshot),
+        .peak0(raw_peak0),.peak1(raw_peak1),.wait_counts(raw_wait_counts));
     status_manager #(.N(CFG_MODULES),.PAGE_MAP(CFG_PAGES)) u_status(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_stream_n),
@@ -1354,7 +1367,8 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .motor_errors(motor_errors),
         .error_summary(module_error_summary),
         .module_irq(module_irq),
-        .event_drop_count(event_drops),
+        .event_drop_count(event_drops),.drop_counts(event_queue_drops),
+        .sync_limit_enable(sync_limit_enable),.sync_suppressed(sync_suppressed),
         .m_valid(events_valid),
         .m_ready(events_ready),
         .m_data(events_data),
@@ -1428,7 +1442,10 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .packet_error_count(packet_errors),
         .raw0_drop_count(raw0_drop_count),
         .raw1_drop_count(raw1_drop_count),
-        .device_drop_total(device_drop_total),
+        .device_drop_total(device_drop_total),.device_drops(device_drop),
+        .event_queue_drops(event_queue_drops),.sync_suppressed(sync_suppressed),.sync_limit_enable(sync_limit_enable),
+        .raw_cycle_drops({raw1_cycle_drops,raw0_cycle_drops}),.raw_snapshot(raw_snapshot),
+        .raw_peaks({raw_peak1,raw_peak0}),.raw_wait_counts(raw_wait_counts),
         .adc0_fifo_level(raw0_level),
         .adc1_fifo_level(raw1_level),
         .dila0_fifo_level(dila0_fifo_level),
