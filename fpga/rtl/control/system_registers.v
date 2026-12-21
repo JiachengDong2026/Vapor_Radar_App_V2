@@ -12,6 +12,13 @@ module system_registers #(
     input wire [31:0] tx_fifo_level,rx_fifo_level,total_drop_count,
     input wire [31:0] gate_drop_total,forced_clear_count,packet_error_count,
     input wire [31:0] raw0_drop_count,raw1_drop_count,device_drop_total,
+    input wire [95:0] event_queue_drops,
+    input wire [31:0] sync_suppressed,
+    output reg sync_limit_enable,
+    input wire [63:0] raw_cycle_drops,raw_peaks,
+    input wire [511:0] raw_snapshot,
+    input wire [255:0] device_drops,
+    input wire [127:0] raw_wait_counts,
     input wire [31:0] adc0_fifo_level,adc1_fifo_level,dila0_fifo_level,dila1_fifo_level,sensor_fifo_level,
     input wire [31:0] msg_pending_mask,bulk_pending_mask,
     input wire [63:0] arb_grant_count,tx_word_count,rx_word_count,
@@ -121,6 +128,45 @@ module system_registers #(
                 16'h7054:cfg_rdata=raw0_drop_count;
                 16'h7058:cfg_rdata=raw1_drop_count;
                 16'h705c:cfg_rdata=device_drop_total;
+                16'h7060:cfg_rdata=32'h00010001;
+                16'h7064:cfg_rdata=event_queue_drops[0 +: 32];
+                16'h7068:cfg_rdata=event_queue_drops[32 +: 32];
+                16'h706c:cfg_rdata=event_queue_drops[64 +: 32];
+                16'h7070:cfg_rdata=sync_suppressed;
+                16'h7074:cfg_rdata={31'd0,sync_limit_enable};
+                16'h7078:cfg_rdata=raw_cycle_drops[0 +: 32];
+                16'h707c:cfg_rdata=raw_cycle_drops[32 +: 32];
+                16'h7080:cfg_rdata=raw_snapshot[0 +: 32];
+                16'h7084:cfg_rdata=raw_snapshot[32 +: 32];
+                16'h7088:cfg_rdata=raw_snapshot[64 +: 32];
+                16'h708c:cfg_rdata=raw_snapshot[96 +: 32];
+                16'h7090:cfg_rdata=raw_snapshot[128 +: 32];
+                16'h7094:cfg_rdata=raw_snapshot[160 +: 32];
+                16'h7098:cfg_rdata=raw_snapshot[192 +: 32];
+                16'h709c:cfg_rdata=raw_snapshot[224 +: 32];
+                16'h70a0:cfg_rdata=raw_snapshot[256 +: 32];
+                16'h70a4:cfg_rdata=raw_snapshot[288 +: 32];
+                16'h70a8:cfg_rdata=raw_snapshot[320 +: 32];
+                16'h70ac:cfg_rdata=raw_snapshot[352 +: 32];
+                16'h70b0:cfg_rdata=raw_snapshot[384 +: 32];
+                16'h70b4:cfg_rdata=raw_snapshot[416 +: 32];
+                16'h70b8:cfg_rdata=raw_snapshot[448 +: 32];
+                16'h70bc:cfg_rdata=raw_snapshot[480 +: 32];
+                16'h70c0:cfg_rdata=device_drops[0 +: 32];
+                16'h70c4:cfg_rdata=device_drops[32 +: 32];
+                16'h70c8:cfg_rdata=device_drops[64 +: 32];
+                16'h70cc:cfg_rdata=device_drops[96 +: 32];
+                16'h70d0:cfg_rdata=device_drops[128 +: 32];
+                16'h70d4:cfg_rdata=device_drops[160 +: 32];
+                16'h70d8:cfg_rdata=device_drops[192 +: 32];
+                16'h70dc:cfg_rdata=device_drops[224 +: 32];
+                16'h70e0:cfg_rdata=raw_peaks[0 +: 32];
+                16'h70e4:cfg_rdata=raw_peaks[32 +: 32];
+                16'h70e8:cfg_rdata=raw_wait_counts[0 +: 32];
+                16'h70ec:cfg_rdata=raw_wait_counts[32 +: 32];
+                16'h70f0:cfg_rdata=raw_wait_counts[64 +: 32];
+                16'h70f4:cfg_rdata=raw_wait_counts[96 +: 32];
+                16'h70f8:cfg_rdata=raw_snapshot[31:0];
                 16'h8000:cfg_rdata=32'h00510101;
                 16'h8004:cfg_rdata={31'd0,usb_enable};
                 16'h8008:cfg_rdata={24'd0,(|usb_errors),2'd0,link_ready,
@@ -150,7 +196,7 @@ module system_registers #(
                     16'h0120:if(merged[31:6]!=0)cfg_error=1;
                     // The clock-management page itself must stay accessible.
                     16'h0104:if((write_bits & ~32'd3)!=0 || !merged[0])cfg_error=1;
-                    16'h7010:if(merged>1)cfg_error=1;
+                    16'h7010,16'h7074:if(merged>1)cfg_error=1;
                     16'h7018:if(merged==0)cfg_error=1;
                     16'h7034:if(merged==0 || merged>65535)cfg_error=1;
                     16'h701c:begin end
@@ -177,7 +223,7 @@ module system_registers #(
             clock_errors<=0;stream_errors<=0;usb_errors<=0;
             previous_protocol_count<=0;previous_crc_count<=0;
             clock_fault_base<=0;previous_clock_fault_total<=0;
-            stream_enable<=1;usb_enable<=1;
+            stream_enable<=1;usb_enable<=1;sync_limit_enable<=1;
             clock_reset_request<=0;stream_reset_pulse<=0;stream_clear_pulse<=0;usb_clear_pulse<=0;
         end else begin
             soft_reset_pulse<=0;watchdog_kick<=0;fx3_reset_request<=0;was_locked<=clock_locked;
@@ -234,12 +280,13 @@ module system_registers #(
                     16'h7004:begin
                         stream_enable<=merged[0];
                         if(write_bits[1])begin
-                            stream_reset_pulse<=1;arb_mode<=1;max_high_burst<=4;tx_high_water<=1536;
+                            stream_reset_pulse<=1;sync_limit_enable<=1;arb_mode<=1;max_high_burst<=4;tx_high_water<=1536;
                             stream_errors<=stream_events;displayed_drop_count<=new_drops;
                         end
                         if(write_bits[3])stream_clear_pulse<=1;
                     end
                     16'h700c:stream_errors<=(stream_errors & ~write_bits) | stream_events;
+                    16'h7074:sync_limit_enable<=merged[0];
                     16'h701c:displayed_drop_count<=(displayed_drop_count & ~write_bits)+new_drops;
                     16'h8004:begin
                         usb_enable<=merged[0];

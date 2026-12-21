@@ -26,6 +26,7 @@ set sources [list \
     "$root/rtl/control/config_divider.v" \
     "$root/rtl/control/counter_cdc.v" \
     "$root/rtl/stream/data_packetizer.v" \
+    "$root/rtl/stream/raw_upload_monitor.v" \
     "$root/rtl/stream/event_record_fifo.v" \
     "$root/rtl/usb/gpif_slave_fifo_master.v" \
     "$root/rtl/usb/gpif_transport_buffers.v" \

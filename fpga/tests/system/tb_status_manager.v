@@ -10,10 +10,13 @@ module tb_status_manager;
     integer word_index[0:2];integer frames[0:2];integer i,j,motor_frames=0;
     reg [319:0] held[0:2];reg [2:0] stalled=0;
     reg [31:0] time_seq;
+    reg limit=0;
+    wire [31:0] suppressed;
+    wire [95:0] parts;
     status_manager #(.N(3),.STATUS_INTERVAL_TICKS(32),.QUEUE_DEPTH(4),.PAGE_MAP(24'h401000)) dut(
       .sys_clk(clk),.rst_sys_n(rst),.timestamp_now(tick),.time_sync_valid(1'b1),.module_status(statuses),.module_errors(errors),
       .module_present(3'b111),.system_status(32'd7),.total_drop_count(32'd9),.reset_reason(32'd1),
-      .sync_event_pulse(sp),.sync_seq(seq),.sync_event_tick(st),.sync_event_gnss_tag(tag),.sync_event_gnss_valid(gv),
+      .sync_event_pulse(sp),.sync_limit_enable(limit),.sync_suppressed(suppressed),.drop_counts(parts),.sync_seq(seq),.sync_event_tick(st),.sync_event_gnss_tag(tag),.sync_event_gnss_valid(gv),
       .motor_done(mdone),.motion_id(32'd3),.motor_position(-32'd7),.motor_remaining(32'd12),.motor_errors(32'd0),
       .error_summary(summary),.module_irq(irq),.event_drop_count(drops),.m_valid(v),.m_ready(r),.m_data(data),.m_keep(keep),
       .m_sof(sof),.m_last(last),.m_source_id(source),.m_msg_id(msg),.m_timestamp(ts),.m_cycle_id(cycle),.m_flags(flags),
@@ -55,6 +58,13 @@ module tb_status_manager;
       repeat(100)@(negedge clk);release_queues=1;repeat(150)@(negedge clk);
       if(frames[0]!=3 || frames[1]!=4 || drops<2)$fatal(1,"queue counts error=%0d time=%0d drop=%0d",frames[0],frames[1],drops);
       mdone=1;@(negedge clk);mdone=0;wait(motor_frames==1);
+      if(parts[63:32]!==2 || drops!==parts[31:0]+parts[63:32]+parts[95:64] || suppressed!==0)$fatal(1,"P1 accounting");
+      // Feed a burst, explicitly block P1; do not disturb TIME itself.
+      @(negedge clk);release_queues=0;limit=1;gv=0;sp=1;
+      repeat(30)@(negedge clk);sp=0;repeat(3)@(negedge clk);
+      if(suppressed!==22 || parts[63:32]!==6)$fatal(1,"burst limit %d P1 %d",suppressed,parts[63:32]);
+      gv=1;sp=1;@(negedge clk);sp=0;repeat(3)@(negedge clk);
+      if(suppressed!==22 || parts[63:32]!==7)$fatal(1,"tagged PPS blocked");
       $display("tb_status_manager_PASS error_events=%0d time_events=%0d drops=%0d",frames[0],frames[1],drops);$finish;
     end
     initial begin #100000;$fatal(1,"timeout");end

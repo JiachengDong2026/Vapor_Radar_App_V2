@@ -377,6 +377,14 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         read_reg(32'h704c);if(read_value!==dut.forced_clear_count)$fatal(1,"forced clears");
         read_reg(32'h7050);if(read_value!==dut.packet_errors)$fatal(1,"packetizer errors");
         read_reg(32'h705c);if(read_value!==dut.device_drop_total)$fatal(1,"device drops");
+        read_reg(32'h7060);if(read_value!==32'h10001)$fatal(1,"diagnostic API");
+        read_reg(32'h7068);if(read_value!==0)$fatal(1,"unexpected P1 drop");
+        read_reg(32'h707c);if(read_value!==dut.raw1_cycle_drops || !read_value)$fatal(1,"RAW1 cycle drops");
+        read_reg(32'h7080);if(!read_value)$fatal(1,"missing snapshot");
+        read_reg(32'h70f8);if(read_value!==dut.raw_snapshot[31:0])$fatal(1,"snapshot end");
+        read_reg(32'h708c);if(read_value[2:1]!==2'b01 || read_value[27:16]<2047)$fatal(1,"no GPIF blockage %h",read_value);
+        read_reg(32'h70b0);if(read_value<200000)$fatal(1,"FLAG A wait %d",read_value);
+        $display("RAW snapshot low=%0d high=%0d other=%0d ticks=%0d",read_value,dut.raw_snapshot[416+:32],dut.raw_snapshot[320+:32],dut.raw_snapshot[256+:32]);
         read_reg(32'h4024);if(read_value!==0)$fatal(1,"unexpected ADC0 front-end drops %0d",read_value);
         read_reg(32'h4124);if(read_value!==0)$fatal(1,"unexpected ADC1 front-end drops %0d",read_value);
         read_reg(32'h701c);

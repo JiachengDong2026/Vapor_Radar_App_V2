@@ -1,7 +1,7 @@
 `default_nettype none
 // Separate queues preserve P0 error / P1 time / P2 status priorities.
 module status_manager #(
-    parameter integer N=21,STATUS_INTERVAL_TICKS=100000000,QUEUE_DEPTH=32,
+    parameter integer N=21,STATUS_INTERVAL_TICKS=100000000,QUEUE_DEPTH=32,SYNC_REFILL_TICKS=100000,
     parameter [N*8-1:0] PAGE_MAP=168'h807067666564636261605150414031302120100100
 )(
     input wire sys_clk,rst_sys_n,
@@ -10,7 +10,7 @@ module status_manager #(
     input wire [N*32-1:0] module_status,module_errors,
     input wire [N-1:0] module_present,
     input wire [31:0] system_status,total_drop_count,reset_reason,
-    input wire sync_event_pulse,
+    input wire sync_event_pulse,sync_limit_enable,
     input wire [31:0] sync_seq,
     input wire [63:0] sync_event_tick,sync_event_gnss_tag,
     input wire sync_event_gnss_valid,
@@ -26,7 +26,8 @@ module status_manager #(
     output wire [47:0] m_source_id,m_msg_id,
     output wire [191:0] m_timestamp,
     output wire [23:0] m_frame_type,
-    output wire [95:0] queue_level
+    output wire [95:0] queue_level,drop_counts,
+    output reg [31:0] sync_suppressed
 );
     reg [31:0] previous_errors [0:N-1],previous_status [0:N-1];
     reg [2:0] event_valid;
@@ -35,7 +36,24 @@ module status_manager #(
     reg [63:0] event_timestamp [0:2];
     reg [31:0] event_flags [0:2];
     reg [7:0] event_type [0:2];
-    wire [95:0] drop_counts;
+    // Rate-limit only P1 telemetry. TIME capture, PPS and WMS triggers
+    // still see every selected edge. A tagged PPS always has priority.
+    reg [3:0] tokens;
+    reg [31:0] refill_timer;
+    wire refill=refill_timer==SYNC_REFILL_TICKS-1;
+    wire limited=sync_limit_enable && !sync_event_gnss_valid;
+    wire suppress=limited && tokens==0 && !refill;
+    always @(posedge sys_clk or negedge rst_sys_n)begin
+        if(!rst_sys_n)begin tokens<=8;refill_timer<=0;sync_suppressed<=0;end
+        else begin
+            refill_timer<=refill ? 0 : refill_timer+1'b1;
+            if(!sync_limit_enable)tokens<=8;
+            else if(sync_event_pulse && limited)begin
+                if(suppress)sync_suppressed<=sync_suppressed+1'b1;
+                else if(!refill)tokens<=tokens-1'b1;
+            end else if(refill && tokens<8)tokens<=tokens+1'b1;
+        end
+    end
     reg [31:0] timer,online_mask;
     reg periodic_pending;
     integer index,k;
@@ -100,7 +118,7 @@ module status_manager #(
                 event_payload[0]<={96'd0,observed_status,new_error,observed_error,24'd0,observed_page,32'd1};
                 module_irq<=32'd1<<index;
             end
-            if(sync_event_pulse)begin
+            if(sync_event_pulse && !suppress)begin
                 event_valid[1]<=1;event_source[1]<=2;event_msg[1]<=16'h1201;
                 event_timestamp[1]<=sync_event_tick;event_flags[1]<=common_flags;event_type[1]<=8'h11;
                 event_payload[1]<={32'd0,31'd0,sync_event_gnss_valid,sync_event_gnss_tag,sync_event_tick,sync_seq,32'd1};

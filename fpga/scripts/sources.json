@@ -17,6 +17,7 @@
     "rtl/control/config_divider.v",
     "rtl/control/counter_cdc.v",
     "rtl/stream/data_packetizer.v",
+    "rtl/stream/raw_upload_monitor.v",
     "rtl/stream/event_record_fifo.v",
     "rtl/usb/gpif_slave_fifo_master.v",
     "rtl/usb/gpif_transport_buffers.v",
