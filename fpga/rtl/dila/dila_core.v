@@ -191,11 +191,18 @@ module dila_core #(
     assign scan_drained=!burst_open && !burst_close && config_pipeline_idle && frame_level==0 && !output_queue_busy;
     assign trigger_ready=enable && !pending && scan_drained && active_rate_valid && mode_active[0];
     wire apply_config=config_boundary_request && config_pipeline_idle && commit_rate_valid;
+    // START_ACQ arms the ADC before WMS. An in-flight conversion may arrive
+    // after scan_start, so qualify the old cycle by its CNV tag, not live phase.
+    reg pre_scan;
+    reg [31:0] pre_scan_cycle;
+    wire pre_scan_sample=USE_CAPTURE_TAGS && pre_scan && mode_active[0] && !pps_mode && !disciplined &&
+        !sample_tag[192] && sample_tag[31:0]==pre_scan_cycle && sample_flags==0;
     wire waiting_for_phase=disciplined && !sample_tag[192];
     assign sample_ready=waiting_for_phase || (pps_mode && (!sample_tag[192] || !enable || !burst_open || !active_rate_valid)) ||
         ((enable || drain_pending) && cooldown==0 && !config_boundary_request && active_rate_valid &&
          (!pps_mode || (burst_input && !burst_reset)));
-    wire sample_fire=sample_valid && sample_ready && !waiting_for_phase && (!pps_mode || (enable && active_rate_valid && sample_tag[192] && burst_input));
+    wire sample_fire=sample_valid && sample_ready && !waiting_for_phase && !pre_scan_sample &&
+        (!pps_mode || (enable && active_rate_valid && sample_tag[192] && burst_input));
     // Pre-edge event: the observation output rises on the first real acceptance,
     // not on reset, reference enable, filter output or USB delivery.
     assign processing_start_event=local_rst_n && pps_mode && sample_fire && input_new_cycle;
@@ -349,6 +356,7 @@ module dila_core #(
         .m_metadata({m_timestamp,m_cycle_id,m_flags}),.busy(output_queue_busy));
     always @(posedge sys_clk or negedge rst_sys_n)begin
         if(!rst_sys_n)begin
+            pre_scan<=0;pre_scan_cycle<=0;
             enable<=0;pending<=0;prepared<=0;calc_state<=0;div_start<=0;phase_start<=0;
             burst_open<=0;burst_end_seen<=0;burst_close<=0;burst_partial<=0;burst_end_tick<=0;
             cutoff_shadow<=1000;cutoff_commit<=1000;cutoff_active<=1000;
@@ -370,6 +378,10 @@ module dila_core #(
         end else begin
             div_start<=0;phase_start<=0;ref_valid<=sample_fire && (!mode_active[0] || sample_tag[192]);
             wms_valid_prev<=wms_phase_valid;
+            if(wr && ofs==4 && wd[0] && !enable)begin
+                pre_scan<=!wms_phase_valid && mode_active[0] && !pps_mode && !disciplined;
+                pre_scan_cycle<=wms_cycle_id;
+            end else if(sample_fire || !enable || clear_fifo)pre_scan<=0;
             if(cooldown!=0)cooldown<=cooldown-1'b1;
             if(flush_timer!=0)flush_timer<=flush_timer-1'b1;
             if(wms_scan_start)begin

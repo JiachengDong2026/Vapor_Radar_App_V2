@@ -244,7 +244,16 @@ module tb_member1_ad4630_dual;
         wait(dut.g_dual.u_adc_dual.initialized);
         if(raw0_sample_rate_hz!=1000000 || raw1_sample_rate_hz!=1000000)$fatal(1,"sample rate export");
         write_reg(32'h4004,1);write_reg(32'h4104,1);write_reg(32'h5004,1);write_reg(32'h5104,1);
-        start_cycle(1);repeat(20000)@(negedge sys_clk);
+        // Check the first conversions before the pin model deliberately clips at index 2.
+        start_cycle(1);repeat(150)@(negedge sys_clk);
+        if(!raw_seen || dut.u_dila0.in_sat_count!=0 || dut.u_dila1.in_sat_count!=0)
+            $fatal(1,"startup check outside the unclipped conversion window");
+        if(dut.u_dila0.error_status[7] || dut.u_dila1.error_status[7])
+            $fatal(1,"pre-scan CNV caused sticky phase error: %h/%h",dut.u_dila0.error_status,dut.u_dila1.error_status);
+        repeat(19850)@(negedge sys_clk);
+        if(!dut.u_dila0.error_status[7] || !dut.u_dila1.error_status[7] ||
+           dut.u_dila0.in_sat_count==0 || dut.u_dila1.in_sat_count==0)
+            $fatal(1,"real input saturation was suppressed");
         start_cycle(2);repeat(20000)@(negedge sys_clk);
         start_cycle(3);repeat(20000)@(negedge sys_clk);
         wms0_phase_valid=0;wms1_phase_valid=0;

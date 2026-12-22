@@ -897,6 +897,8 @@ RAW上传还需要raw_stream_mask对应bit32/33、global_enable及STREAM/USB使�
 
 ADC/DILA同样shadow→commit→active。双AD4630版ADC0共享时序commit/reset要求两ADC均停止且PHY空闲，pending时拒绝启动；ADC1reset仅清本路。改变共同采样率前须排空旧队列，之后重新commit两DLIA。ADC1的4130/4134为只读共同CNV/BUSY参数，4138=80，4140不再映射。DILA实际点率为整数抽取后的读回值，不能总等于请求值。START选择某通道任一WMS/ADC/DILA位会启用完整通道，不能把三者视为互不相关的启动动作。未来高频开发的详细DAC限制与数值规则另见包内source_reference附录。
 
+**2026-12-22 DLIA 启动边界（RTL 修订）**：普通连续扫描的 WMS 参考模式下，START_ACQ 先开 ADC，首笔转换可能早于 WMS 起扫。在 DLIA 从禁用变为启用且相位尚无效时记下旧周期号；首笔正式样本前，仅跳过捕获标签仍属旧周期、相位无效且 ADC 标志全零的样本。即使它在起扫后才出队，也不计入周期点数、不置 `0x500C/0x510C` bit7。新周期的首笔无效相位、周期内失相和输入饱和仍报错。既有 sticky 位不自动清除。独立参考、PPS、RAW 和上传格式不变。此说明不代表板上镜像已更新。
+
 2026-10-02隔离精度版采用参考LUT线性插值及两级单位DC增益biquad；旧模块0x0100/二阶profile0x00020101、0x00020102保留为历史构建标识。此修订不改变VLP、DILA schema2、寄存器地址/位域或H2参考相位公式。运算流水增加3个100MHz时钟，基带滤波群延迟也增加，主机不得把曲线响应延后解释为H2相位寄存器改义；详见[精度修订与验证边界](../INTEGRATION_REVISION_20261002_DLIA_PRECISION.md)。本段只描述隔离候选源码，不构成已烧录或实板通过的声明。
 
 <a id="section-14"></a>
