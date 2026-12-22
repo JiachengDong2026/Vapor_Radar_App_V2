@@ -10,10 +10,11 @@ module tb_sdfm300_commands;
     wire [3:0] code;
     integer rates[0:6];
     integer ns_bit=2170, observed=0, expected_count=0;
-    reg [7:0] expected[0:127];
+    reg [7:0] expected[0:191];
     reg monitor_active=0;
     sdfm300_model model(.uart_rxd(rx));
-    sdfm300_uart dut(
+    localparam integer BOOT_TICKS=20000;
+    sdfm300_uart #(.BOOT_STOP_TICKS(BOOT_TICKS)) dut(
         .sys_clk(clk),.rst_sys_n(rst),.uart_rxd(rx),.uart_txd(tx),
         .timestamp_now(64'd0),.time_sync_valid(1'b0),.time_sync_seq(32'd0),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(strb),
@@ -104,6 +105,9 @@ module tb_sdfm300_commands;
                 read_eq('h6504,0);
             end
         end
+        // The accepted START above must have cancelled every delayed STOP.
+        repeat(BOOT_TICKS*11) @(negedge clk);
+        read_eq('h6568,completed);read_eq('h6564,6);
         // STOP transmission and physical distance reception proceed concurrently.
         wr('h6504,1,15,0);
         queue_command(0);
@@ -129,7 +133,35 @@ module tb_sdfm300_commands;
         wait(observed==expected_count);#(ns_bit);repeat(5)@(negedge clk);
         read_eq('h6568,1);read_eq('h6564,2);
         #(ns_bit*12);
-        $display("TB_SDFM300_COMMANDS_PASS seven baud rates, vendor bytes, final stop, busy, strobes, reset, concurrent RX, no unsolicited TX");
+        // No host, no RX: every frame must be a full vendor STOP. A late
+        // module ignoring the first nine still gets the tenth command.
+        @(negedge clk);rst=0;repeat(5)@(negedge clk);
+        for(j=0;j<10;j=j+1)queue_command(0);
+        rst=1;
+        repeat(BOOT_TICKS-1)@(negedge clk);
+        if(tx!==1 || dut.command_busy || observed!=expected_count-60)$fatal(1,"early boot command");
+        repeat(BOOT_TICKS*18)@(negedge clk);
+        if(observed!=expected_count)$fatal(1,"missing boot STOP");
+        read_eq('h6568,10);read_eq('h6564,2);read_eq('h6504,0);read_eq('h65fc,'h53444601);
+        // Local reset re-arms the sequence. Bad writes do not disarm it.
+        wr('h6504,2,15,0);repeat(4)@(negedge clk);read_eq('h6568,0);
+        queue_command(0);wr('h6560,0,15,0);
+        wait(observed==expected_count);#(ns_bit);read_eq('h6568,1);
+        wr('h6560,2,1,7);wr('h6504,8,15,0);queue_command(0);
+        @(negedge tx);read_eq('h6564,1);read_eq('h6568,1);
+        wr('h6560,2,15,8);wr('h6504,2,15,8);wr('h6510,9600,15,8);
+        wait(observed==expected_count);read_eq('h6568,1);#(ns_bit);
+        read_eq('h6568,2);read_eq('h6564,2);
+        // Reset in flight aborts the frame and restarts the delay. An
+        // accepted START on the exact due edge wins over automatic STOP.
+        @(negedge tx);#(ns_bit*2);rst=0;#(ns_bit*12);
+        @(negedge clk);rst=1;queue_command(1);
+        repeat(BOOT_TICKS-2)@(negedge clk);wr('h6560,2,15,0);
+        read_eq('h6564,5);read_eq('h6568,0);
+        repeat(BOOT_TICKS*18)@(negedge clk);
+        if(observed!=expected_count)$fatal(1,"missing manual START");
+        read_eq('h6568,1);read_eq('h6564,6);
+        $display("TB_SDFM300_COMMANDS_PASS boot STOP, explicit priority, seven baud rates, final stop, busy, strobes, reset, concurrent RX");
         $finish;
     end
     initial begin #60000000;$fatal(1,"watchdog");end

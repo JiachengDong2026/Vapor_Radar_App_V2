@@ -3,10 +3,11 @@
 `include "project_defs.vh"
 `include "register_map.vh"
 `include "error_codes.vh"
-// CONTROL gates local reception. DEVICE_COMMAND explicitly sends vendor start/stop.
+// CONTROL gates local reception. Only an explicit DEVICE_COMMAND can start ranging.
 module sdfm300_uart #(
     parameter integer SYS_CLK_HZ=100_000_000,
-    parameter integer FIFO_DEPTH=256
+    parameter integer FIFO_DEPTH=256,
+    parameter integer BOOT_STOP_TICKS=SYS_CLK_HZ/2
 )(
     input wire sys_clk, rst_sys_n,
     input wire uart_rxd, output wire uart_txd,
@@ -44,6 +45,12 @@ module sdfm300_uart #(
     wire local_rst_n=rst_sys_n && !soft_reset;
     assign cfg_ready=cfg_valid && selected;
     reg command_busy, command_sent, command_start;
+    // The module can power up after configuration. Send ten STOP frames,
+    // spaced by 500 ms of idle time, even without a host or RX enable.
+    reg [3:0] boot_stops_left;
+    reg [31:0] boot_delay;
+    wire host_command=write_access && offset==`REG_SDFM300_DEVICE_COMMAND;
+    wire boot_stop=boot_stops_left!=0 && boot_delay==0 && !command_busy && !host_command;
     reg [2:0] command_index;
     reg [31:0] tx_command_count;
     reg [7:0] tx_data;
@@ -68,10 +75,17 @@ module sdfm300_uart #(
         if(!local_rst_n) begin
             command_busy<=0; command_sent<=0; command_start<=0;
             command_index<=0; tx_command_count<=0;
+            boot_stops_left<=10; boot_delay<=BOOT_STOP_TICKS-1;
         end else begin
-            if(write_access && offset==`REG_SDFM300_DEVICE_COMMAND) begin
+            // Explicit START wins even on the due edge. An early host STOP
+            // must not suppress retries while the module may still be booting.
+            if(host_command && cfg_wdata==`SDFM300_COMMAND_START) boot_stops_left<=0;
+            else if(boot_stop) boot_stops_left<=boot_stops_left-1'b1;
+            if(command_busy || host_command || boot_stop) boot_delay<=BOOT_STOP_TICKS-1;
+            else if(boot_stops_left!=0) boot_delay<=boot_delay-1'b1;
+            if(host_command || boot_stop) begin
                 command_busy<=1; command_sent<=0;
-                command_start<=(cfg_wdata==`SDFM300_COMMAND_START);
+                command_start<=host_command && cfg_wdata==`SDFM300_COMMAND_START;
                 command_index<=0;
             end
             if(tx_valid && tx_ready) command_index<=command_index+1'b1;
@@ -194,7 +208,7 @@ module sdfm300_uart #(
             `REG_SDFM300_DEVICE_COMMAND: begin
                 range_bad=cfg_wstrb!=4'hf ||
                     (cfg_wdata!=`SDFM300_COMMAND_STOP && cfg_wdata!=`SDFM300_COMMAND_START);
-                busy_bad=command_busy;
+                busy_bad=command_busy || soft_reset;
             end
             8'h3c,8'h48: range_bad=merged==0;
             default: ;
