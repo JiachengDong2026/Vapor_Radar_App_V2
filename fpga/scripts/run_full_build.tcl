@@ -266,6 +266,17 @@ if {[catch {
             puts "POST_ROUTE_SETUP_CLOSURE_START WNS=$post_route_setup"
             phys_opt_design -directive AggressiveExplore
             route_design -directive Explore
+            # The dual RAW design can still miss setup by a few ps after
+            # rerouting. Only optimize a failing route, before hold repair.
+            set residual_setup [get_property SLACK [get_timing_paths -delay_type max -max_paths 1]]
+            if {$residual_setup<0} {
+                write_checkpoint -force "$out/pre_residual_setup.dcp"
+                puts "POST_ROUTE_RESIDUAL_SETUP WNS=$residual_setup"
+                phys_opt_design -routing_opt
+                if {[get_property SLACK [get_timing_paths -delay_type max -max_paths 1]]<0} {
+                    phys_opt_design -directive Explore
+                }
+            }
         }
         # Hold-only PhysOpt made no progress on the reviewed related-clock
         # synchronizers. Derive interconnect-only min/max routing targets from
