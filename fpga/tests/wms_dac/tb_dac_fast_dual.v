@@ -1,0 +1,88 @@
+`timescale 1ns/1ps
+// Compare every accepted WMS sample with the 24 bits decoded at the pads.
+module tb_dac_fast_dual;
+    reg clk=0,rst=0;
+    always #5 clk=~clk;
+    wire cv,cw,cr,ce;
+    wire [31:0] ca,cd,rd;
+    wire [3:0] cs;
+    wire [1:0] sclk,sync_n,sdin,reset_n,clr_n,ldac_n,run;
+    integer period=125,k;
+    reg [31:0] data;
+    cfg_test_bfm bus(.clk(clk),.rst_n(rst),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),
+        .cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce));
+    wms_dac_dual dut(.sys_clk(clk),.rst_sys_n(rst),.enable(2'b11),.timestamp_now(64'd0),.time_sync_valid(1'b1),
+        .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce),
+        .wms_running(run),.dac_sclk(sclk),.dac_sync_n(sync_n),.dac_sdin(sdin),.dac_sdo(2'b0),
+        .dac_rst_n(reset_n),.dac_clr_n(clr_n),.dac_ldac_n(ldac_n));
+    genvar g;
+    generate for(g=0;g<2;g=g+1)begin:ch
+        wire [31:0] sample=dut.channels[g].channel.sample_data;
+        wire [51:0] mapped=(sample^32'h80000000)*20'hfffff+52'd2147483648;
+        wire [23:0] frame;
+        wire [31:0] frames;
+        ad5791_model model(.sclk(sclk[g]),.sync_n(sync_n[g]),.sdin(sdin[g]),.rst_n(reset_n[g]),
+            .clr_n(clr_n[g]),.ldac_n(ldac_n[g]),.last_frame(frame),.frame_count(frames));
+        integer accepted=0,completed=0;
+        reg [19:0] expected;
+        time start_tick,prev_tick=0,fall_tick,launch_tick;
+        always @(posedge clk)begin
+            if(dut.channels[g].channel.sample_valid && dut.channels[g].channel.sample_ready)begin
+                if(accepted!=completed)$fatal(1,"OVERLAPPING_FRAME");
+                accepted=accepted+1;start_tick=$time;expected=mapped[51:32];
+            end
+            if(dut.channels[g].channel.sample_applied)begin
+                #1;
+                if(!sync_n[g] || $time-start_tick!=(period==125?1211:1481))$fatal(1,"APPLIED_LATENCY");
+                if(frame!=={4'h1,expected} || frames!==accepted+8)$fatal(1,"FRAME_ORDER ch=%d n=%d",g,accepted);
+                if(prev_tick!=0 && $time-prev_tick!=period*10)$fatal(1,"UPDATE_SPACING");
+                prev_tick=$time;completed=completed+1;
+            end
+        end
+        always @(negedge sync_n[g])begin launch_tick=$time;fall_tick=0;end
+        always @(negedge sclk[g])if(!sync_n[g] && accepted>completed)begin
+            if(fall_tick==0 && $time-launch_tick!=(period==125?20:30))$fatal(1,"FIRST_FALL");
+            if(fall_tick!=0 && $time-fall_tick!=(period==125?50:60))$fatal(1,"SPI_PERIOD");
+            fall_tick=$time;
+        end
+        always @(posedge sclk[g])if(reset_n[g] && fall_tick!=0 && accepted!=0)begin
+            if($time-fall_tick!=(period==125?20:30))$fatal(1,"SPI_LOW");
+        end
+    end endgenerate
+    initial begin
+        repeat(5)@(negedge clk);rst=1;repeat(1000)@(negedge clk);
+        for(k=0;k<2;k=k+1)begin
+            bus.write32('h3024+k*256,20000000);bus.write32('h3004+k*256,5);
+        end
+        repeat(700)@(negedge clk);
+        for(k=0;k<2;k=k+1)begin
+            bus.read32('h3040+k*256,data);if(data!==800000)$fatal(1,"CAP");
+            bus.write32('h2028+k*256,1000000);bus.expect_error(1,'h2004+k*256,5);
+            bus.write32('h200c+k*256,'hffffffff);
+            bus.write32('h201c+k*256,20000000);bus.write32('h2028+k*256,800000);
+            bus.write32('h2004+k*256,5);
+            bus.read32('h202c+k*256,data);if(data!==800000)$fatal(1,"FAST_RATE");
+            bus.read32('h303c+k*256,data);if(data!==20000000)$fatal(1,"FAST_SPI");
+        end
+        wait(ch[0].completed>=8001 && ch[1].completed>=8001);
+        // Reset WMS during SPI: the in-flight frame must still be completed at full speed.
+        for(k=0;k<2;k=k+1)begin
+            bus.read32('h200c+k*256,data);if(data!==0)$fatal(1,"WMS_ERROR");
+            bus.read32('h2044+k*256,data);if(data!==0)$fatal(1,"OVERRUN");
+            @(negedge sync_n[k]);repeat(12)@(negedge clk);bus.write32('h2004+k*256,2);
+        end
+        repeat(300)@(negedge clk);
+        if(run || ch[0].accepted!=ch[0].completed || ch[1].accepted!=ch[1].completed)$fatal(1,"DRAIN");
+        period=200;ch[0].prev_tick=0;ch[1].prev_tick=0;
+        for(k=0;k<2;k=k+1)begin
+            bus.read32('h3028+k*256,data);if(data!==(k==0?ch[0].completed:ch[1].completed))$fatal(1,"COUNT");
+            bus.write32('h2028+k*256,500000);bus.write32('h2004+k*256,5);
+            bus.read32('h303c+k*256,data);if(data!==16666666)$fatal(1,"LEGACY_SPI");
+        end
+        repeat(5000)@(negedge clk);
+        if(run!==3 || ch[0].completed<8020 || ch[1].completed<8020)$fatal(1,"RESTART");
+        $display("TEST_PASS tb_dac_fast_dual 100Hz/20kHz dual 800k then 500k: %d/%d",ch[0].completed,ch[1].completed);
+        $finish;
+    end
+    initial begin #12000000;$fatal(1,"TIMEOUT");end
+endmodule

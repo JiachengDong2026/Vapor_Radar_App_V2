@@ -868,6 +868,8 @@ WMS0/1的页为0x2000/0x2100；DAC0/1为0x3000/0x3100。波形及DAC映射参数
 | +0x40 | phase_mode，bits1:0 |
 | +0x44 / +0x48 | 更新超限计数 / 实际周期ticks |
 
+2026-12-23 DAC v1.4：SYS=100 MHz、DAC `+0x24` 请求 20000000 Hz 时，双路分别可请求最高 800000 点/s。实际更新率超过 609756 Hz 才切换为 20 MHz SPI；500000 点/s 仍使用原分频和时延。读 DAC `+0x40` 确认当前上限、`+0x3C` 确认波形 SPI 时钟；WMS `+0x2C` 为实际点率。超过上限仍返回 7，不自动降档。见[时序和版本说明](source_reference/WMS_DAC_REGISTER_MAP.md)。
+
 WMS `+0x4C` 模式 2 及 `+0x8C/+0x90/+0x94` 扩展见 [PPS 校正连续扫描](PPS_DISCIPLINED_CONTINUOUS_20261125.md)。
 
 频率单位是millihertz，不是MHz。DAC模拟输出电压取决于参考电源、偏置/增益、滤波与接线，界面不能直接把Q1.31的1解释为1V。

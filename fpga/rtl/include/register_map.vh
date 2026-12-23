@@ -94,6 +94,9 @@
 `define REG_DAC_WRITE_COUNT         8'h28
 `define REG_DAC_SPI_ERROR_COUNT     8'h2C
 `define REG_DAC_DEVICE_ID_RAW       8'h30
+// DAC 1.4: active waveform clock and maximum selectable update rate.
+`define REG_DAC_SPI_CLK_HZ_ACT      8'h3C
+`define REG_DAC_MAX_UPDATE_HZ       8'h40
 
 // ADC0 AD4630 offsets.
 `define REG_ADC0_SAMPLE_RATE_REQ_HZ 8'h10

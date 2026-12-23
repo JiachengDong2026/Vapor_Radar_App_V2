@@ -9,7 +9,7 @@ module wms_wavegen #(
 )(
     input wire sys_clk,input wire rst_sys_n,input wire enable,
     input wire [63:0] timestamp_now,input wire time_sync_valid,
-    input wire transport_ready,input wire [31:0] max_update_hz,
+    input wire transport_ready,input wire [31:0] max_update_hz,output wire [31:0] active_update_hz,
     input tri0 pps_pulse,input tri0 pps_qualified,
     input tri0 [63:0] pps_tick,input tri0 [31:0] pps_seq,
     input tri1 dlia_trigger_ready,input tri1 dlia_scan_drained,input tri0 sample_applied,
@@ -68,6 +68,7 @@ module wms_wavegen #(
     wire signed [31:0] sine_value;
     wire [31:0] lut_phase=sin_acc+a_phase;
     sine_lut lut(.clk(sys_clk),.phase(lut_phase),.sin_value(sine_value));
+    assign active_update_hz=a_actual;
     wire base_run=enable && ctl_enable && configured && !fault && transport_ready;
     wire soft_reset;
     reg tracking, active_100hz;

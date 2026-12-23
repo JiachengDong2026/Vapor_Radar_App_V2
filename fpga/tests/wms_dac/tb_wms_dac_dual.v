@@ -24,7 +24,7 @@ module tb_wms_dac_dual;
         bus.write32('h3004,1);bus.write32('h3104,1);
         bus.write32('h2014,0);bus.write32('h2020,0);bus.write32('h2018,'hc0000000);
         bus.write32('h2010,10000000);bus.write32('h201c,20000000);
-        bus.write32('h2028,609757);bus.expect_error(1,'h2004,5);bus.write32('h200c,'hffffffff);
+        bus.write32('h2028,800001);bus.expect_error(1,'h2004,5);bus.write32('h200c,'hffffffff);
         bus.write32('h2028,600000);
         bus.write32('h2114,0);bus.write32('h2120,0);bus.write32('h2118,'h40000000);
         bus.write32('h2110,5000000);bus.write32('h211c,10000000);bus.write32('h2128,500000);
@@ -41,7 +41,7 @@ module tb_wms_dac_dual;
         bus.write32('h2004,1);wait(frames0>old_count);
         enable[1]=0;repeat(300)@(negedge clk);if(running[1] || !running[0])$fatal(1,"ENABLE_ISOLATION");
         bus.write32('h2004,2);if(running[0])$fatal(1,"SOFT_RESET_STOP");
-        $display("TEST_PASS tb_wms_dac_dual concurrent 598802/500000 samples/s, 609756 capacity, page isolation, stop/restart/enable independence");$finish;
+        $display("TEST_PASS tb_wms_dac_dual concurrent 598802/500000 samples/s, 800000 capacity, page isolation, stop/restart/enable independence");$finish;
     end
     initial begin #2000000;$fatal(1,"TIMEOUT");end
 endmodule

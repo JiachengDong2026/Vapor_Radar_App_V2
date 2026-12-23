@@ -22,7 +22,7 @@ module wms_dac_channel #(
 );
     wire wr,dr,we,de;
     wire [3:0] we_code,de_code;
-    wire [31:0] wd,dd,sample_data,max_rate;
+    wire [31:0] wd,dd,sample_data,max_rate,active_rate;
     wire sample_valid,sample_ready,operational,sample_applied;
     wire scheduled_start,scheduled_valid,sample_window,sample_first;
     wire [31:0] scheduled_cycle,scheduled_phase;
@@ -56,7 +56,7 @@ module wms_dac_channel #(
     assign cfg_rdata=({32{wr}} & wd)|({32{dr}} & dd);
     wms_wavegen #(.SYS_CLK_HZ(SYS_CLK_HZ),.BASE_ADDR(WMS_BASE),.MODULE_ID(WMS_ID)) wms(
         .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.enable(enable),.timestamp_now(timestamp_now),.time_sync_valid(time_sync_valid),
-        .transport_ready(operational),.max_update_hz(max_rate),
+        .transport_ready(operational),.max_update_hz(max_rate),.active_update_hz(active_rate),
         .pps_pulse(pps_pulse),.pps_qualified(pps_qualified),.pps_tick(pps_tick),.pps_seq(pps_seq),
         .dlia_trigger_ready(dlia_trigger_ready),.dlia_scan_drained(dlia_scan_drained),.sample_applied(sample_applied),
         .applied_window(tx_window),.applied_first(tx_first),.disciplined(disciplined),.peer_ready(peer_ready),.lane_ready(lane_ready),.pps_mode(pps_mode),.scan_aborted(scan_aborted),
@@ -70,7 +70,7 @@ module wms_dac_channel #(
         .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.enable(enable),.timestamp_now(timestamp_now),.time_sync_valid(time_sync_valid),
         .stream_active(wms_running),.cfg_valid(cfg_valid),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),
         .cfg_ready(dr),.cfg_rdata(dd),.cfg_error(de),.cfg_error_code(de_code),.dac_sample(sample_data),.dac_sample_valid(sample_valid),.dac_sample_ready(sample_ready),
-        .operational(operational),.max_update_hz(max_rate),.sample_applied(sample_applied),
+        .operational(operational),.max_update_hz(max_rate),.active_update_hz(active_rate),.sample_applied(sample_applied),
         .dac_sclk(dac_sclk),.dac_sync_n(dac_sync_n),.dac_sdin(dac_sdin),.dac_sdo(dac_sdo),
         .dac_rst_n(dac_rst_n),.dac_clr_n(dac_clr_n),.dac_ldac_n(dac_ldac_n));
 endmodule

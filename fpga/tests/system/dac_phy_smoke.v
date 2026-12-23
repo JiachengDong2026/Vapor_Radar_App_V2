@@ -32,7 +32,7 @@ module dac_phy_smoke(
             .cfg_valid(!configured[c] || heartbeat==c),.cfg_write(1'b1),.cfg_addr(32'h3004+c*256),.cfg_wdata(configured[c]?32'd17:32'd1),.cfg_wstrb(4'hf),
             .cfg_ready(cr[c]),.cfg_error(ce[c]),.cfg_rdata(rd[c*32+:32]),.cfg_error_code(),
             .dac_sample(c==0?sample0:sample1),.dac_sample_valid(1'b1),.dac_sample_ready(ready[c]),
-            .operational(operational[c]),.max_update_hz(cap[c*32+:32]),
+            .operational(operational[c]),.max_update_hz(cap[c*32+:32]),.active_update_hz(32'd800000),
             .dac_sclk(dac_sclk[c]),.dac_sync_n(dac_sync_n[c]),.dac_sdin(dac_sdin[c]),.dac_sdo(dac_sdo[c]),
             .dac_rst_n(dac_rst_n[c]),.dac_clr_n(dac_clr_n[c]),.dac_ldac_n(dac_ldac_n[c]));
     end endgenerate

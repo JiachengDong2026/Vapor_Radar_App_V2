@@ -3,7 +3,7 @@ module tb_dac_ad5791_if;
     reg clk=0;always #5 clk=~clk;
     reg rst=0,enable=1,active=0,valid=0;reg [31:0] sample_data=0;
     wire [3:0] error_code;reg [3:0] last_code;
-    wire ready,op;wire [31:0] cap;
+    wire ready,op;reg [31:0] rate=500000;wire [31:0] cap;
     wire cv,cw,cr,ce;wire [31:0] ca,cd,rd;wire [3:0] cs;
     always @(posedge clk)if(cv && cr)last_code<=error_code;
     wire sclk,sync_n,sdin,reset_n,clr_n,ldac_n;
@@ -18,7 +18,7 @@ module tb_dac_ad5791_if;
     cfg_test_bfm bus(.clk(clk),.rst_n(rst),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce));
     dac_ad5791_if dut(.sys_clk(clk),.rst_sys_n(rst),.enable(enable),.timestamp_now(64'd0),.time_sync_valid(1'b1),.stream_active(active),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce),.cfg_error_code(error_code),
-        .dac_sample(sample_data),.dac_sample_valid(valid),.dac_sample_ready(ready),.operational(op),.max_update_hz(cap),
+        .dac_sample(sample_data),.dac_sample_valid(valid),.dac_sample_ready(ready),.operational(op),.max_update_hz(cap),.active_update_hz(rate),
         .dac_sclk(sclk),.dac_sync_n(sync_n),.dac_sdin(sdin),.dac_sdo(1'b0),.dac_rst_n(reset_n),.dac_clr_n(clr_n),.dac_ldac_n(ldac_n));
     ad5791_model model(.sclk(sclk),.sync_n(sync_n),.sdin(sdin),.rst_n(reset_n),.clr_n(clr_n),.ldac_n(ldac_n),
         .code(code),.control(control),.clear_code(clear_code),.last_frame(frame),.frame_count(frames));
@@ -51,7 +51,7 @@ module tb_dac_ad5791_if;
     initial begin
         repeat(5)@(negedge clk);rst=1;wait_idle;
         if(frames!=4 || control!==20'h312 || code!==20'h80000 || clear_code!==20'h80000)$fatal(1,"INIT_SEQUENCE");
-        if(cap!=609756)$fatal(1,"CAPACITY %d",cap);
+        if(cap!=800000)$fatal(1,"CAPACITY %d",cap);
         bus.read32('h3024,data);if(data!=20000000)$fatal(1,"DEFAULT_SPI_REQUEST");
         bus.read32('h303c,data);if(data!=16666666)$fatal(1,"DEFAULT_SPI_ACTUAL");
         for(n=0;n<=17;n=n+1)bus.read32('h3000+4*n,data);
@@ -67,6 +67,10 @@ module tb_dac_ad5791_if;
         bus.write32('h3010,'h352);expect_code(1,'h3004,4,7);bus.write32('h3010,'h312);
         active=1;expect_code(1,'h3004,4,8);expect_code(1,'h3004,16,8);active=0;
         bus.write32('h300c,'hffffffff);bus.read32('h300c,data);if(data)$fatal(1,"ERROR_W1C");
+        wait_idle;bus.write32('h3024,19999999);bus.write32('h3004,5);wait_idle;
+        if(cap!=609756)$fatal(1,"NON_MAX_SPI_CAP");
+        bus.write32('h3024,20000000);bus.write32('h3004,5);wait_idle;
+        if(cap!=800000)$fatal(1,"FAST_CAP_RESTORE");
         f=$fopen("dac_vectors.txt","r");if(!f)$fatal(1,"VECTOR_OPEN");n=0;
         while(!$feof(f))begin
             r=$fscanf(f,"%h %h %h %h %h %h\n",x,g,o,lo,hi,expected);if(r!=6)$fatal(1,"VECTOR_FORMAT");

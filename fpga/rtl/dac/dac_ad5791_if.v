@@ -14,13 +14,15 @@ module dac_ad5791_if #(
     output wire cfg_ready,output reg [31:0] cfg_rdata,output reg cfg_error,
     input wire [31:0] dac_sample,input wire dac_sample_valid,output wire dac_sample_ready,
     output wire operational,output wire [31:0] max_update_hz,
-    output wire sample_applied,
+    input wire [31:0] active_update_hz,output wire sample_applied,
     output reg dac_sclk,output reg dac_sync_n,output reg dac_sdin,input wire dac_sdo,
     output reg dac_rst_n,output reg dac_clr_n,output wire dac_ldac_n,
     output reg [3:0] cfg_error_code
 );
     // Board IOVCC=1.8 V requires >=40 ns SCLK period. H=2 at 100 MHz
-    // sits exactly on that limit; H>=3 reserves physical clock/skew margin.
+    // sits exactly on that limit. Use 3 high + 2 low only on the 100 MHz
+    // board with a committed 20 MHz request. Keep legacy timing otherwise.
+    localparam integer FAST_PERIOD=125;
     localparam integer MAX_SPI_REQUEST_HZ=20000000;
     localparam integer DEFAULT_HALF=(SYS_CLK_HZ+2*MAX_SPI_REQUEST_HZ-1)/(2*MAX_SPI_REQUEST_HZ);
     localparam integer RESET_TICKS=(SYS_CLK_HZ/1000000)+1;
@@ -41,7 +43,8 @@ module dac_ad5791_if #(
                ST_LOW=7,ST_HIGH=8,ST_END=9,ST_GUARD=10,ST_CLEAR=11;
     reg [31:0] count;
     reg [2:0] init_index;
-    reg initialized,is_sample;
+    reg initialized,is_sample,fast_allowed,fast_frame;
+    wire fast_selected=fast_allowed && active_update_hz>a_cap;
     reg [23:0] shift;
     reg [4:0] bit_index;
     reg [19:0] tx_code;
@@ -64,7 +67,7 @@ module dac_ad5791_if #(
     wire commit_apply=access && !cfg_error && commit_req && calc==7;
     assign operational=enable && ctl_enable && initialized && calc==0;
     assign dac_sample_ready=operational && state==ST_IDLE && !commit_req && !clear_req && !soft_reset;
-    assign max_update_hz=a_cap;
+    assign max_update_hz=fast_allowed ? SYS_CLK_HZ/FAST_PERIOD : a_cap;
     assign dac_ldac_n=1'b0;
     // Same clock edge as SYNC rising; only waveform writes, never initialization.
     assign sample_applied=rst_sys_n && !soft_reset && state==ST_END && is_sample;
@@ -73,7 +76,7 @@ module dac_ad5791_if #(
     always @* begin
         cfg_rdata=0;known=1;writable=0;
         case(ofs)
-            `REG_OFS_ID_VERSION:cfg_rdata={MODULE_ID,8'd1,8'd3};
+            `REG_OFS_ID_VERSION:cfg_rdata={MODULE_ID,8'd1,8'd4};
             `REG_OFS_CONTROL:begin cfg_rdata={31'd0,ctl_enable};writable=1;end
             `REG_OFS_STATUS:begin
                 cfg_rdata[0]=ctl_enable;cfg_rdata[1]=initialized;cfg_rdata[2]=calc!=0;
@@ -91,8 +94,8 @@ module dac_ad5791_if #(
             `REG_DAC_DEVICE_ID_RAW:cfg_rdata=0;
             8'h34:begin cfg_rdata=sh_gain;writable=1;end
             8'h38:begin cfg_rdata=sh_offset;writable=1;end
-            8'h3c:cfg_rdata=a_spi;
-            8'h40:cfg_rdata=a_cap;
+            `REG_DAC_SPI_CLK_HZ_ACT:cfg_rdata=fast_selected ? MAX_SPI_REQUEST_HZ : a_spi;
+            `REG_DAC_MAX_UPDATE_HZ:cfg_rdata=max_update_hz;
             8'h44:begin cfg_rdata=clamp_count;writable=1;end
             default:known=0;
         endcase
@@ -120,7 +123,9 @@ module dac_ad5791_if #(
         input sample_frame;
         begin
             shift<=frame;dac_sdin<=frame[23];dac_sync_n<=0;dac_sclk<=1;
-            count<=a_half-1'b1;bit_index<=23;state<=ST_LOW;is_sample<=sample_frame;
+            // t=0: first data and SYNC; first falling edge at t=2 in fast mode.
+            count<=(fast_frame && sample_frame) ? 1 : a_half-1'b1;
+            bit_index<=23;state<=ST_LOW;is_sample<=sample_frame;
         end
     endtask
     always @(posedge sys_clk)begin
@@ -129,6 +134,7 @@ module dac_ad5791_if #(
             sh_spi<=MAX_SPI_REQUEST_HZ;sh_gain<=32'h40000000;sh_offset<=0;
             a_ctrl<=32'h312;a_clear<=32'h80000;a_min<=0;a_max<=32'hfffff;
             a_gain<=32'h40000000;a_offset<=0;a_half<=DEFAULT_HALF;
+            fast_allowed<=SYS_CLK_HZ==100000000;fast_frame<=0;
             a_spi<=SYS_CLK_HZ/(2*DEFAULT_HALF);a_cap<=SYS_CLK_HZ/(48*DEFAULT_HALF+20);
             p_ctrl<=0;p_clear<=0;p_min<=0;p_max<=0;p_gain<=0;p_offset<=0;p_spi<=0;p_half<=0;p_actual<=0;
             last_code<=0;write_count<=0;error_bits<=0;clamp_count<=0;
@@ -176,6 +182,8 @@ module dac_ad5791_if #(
             endcase
             if(commit_apply)begin
                 a_ctrl<=p_ctrl;a_clear<=p_clear;a_min<=p_min;a_max<=p_max;a_gain<=p_gain;a_offset<=p_offset;
+                fast_allowed<=SYS_CLK_HZ==100000000 && p_spi==MAX_SPI_REQUEST_HZ;
+                fast_frame<=0;
                 a_half<=p_half;a_spi<=p_actual;a_cap<=div_q[31:0];
                 initialized<=0;init_index<=0;state<=ST_INIT;
             end else if(clear_req)begin dac_clr_n<=0;state<=ST_CLEAR;count<=CLEAR_TICKS-1;end
@@ -190,6 +198,8 @@ module dac_ad5791_if #(
                     default:begin initialized<=1;state<=ST_IDLE;end
                 endcase
                 ST_IDLE:if(dac_sample_valid && dac_sample_ready)begin
+                    // Hold this choice through the entire frame, even on WMS reset/retune.
+                    fast_frame<=fast_selected;
                     map_product<=(dac_sample^32'h80000000)*20'hfffff;state<=ST_MAP1;
                 end
                 ST_MAP1:begin gain_product<=((map_product+52'd2147483648)>>32)*a_gain;state<=ST_MAP2;end
@@ -199,20 +209,30 @@ module dac_ad5791_if #(
                     else if(adjusted>$signed({34'd0,a_max}))begin tx_code<=a_max[19:0];launch({4'h1,a_max[19:0]},1);clamp_count<=clamp_count+1'b1;end
                     else begin tx_code<=adjusted[19:0];launch({4'h1,adjusted[19:0]},1);end
                 end
-                ST_LOW:if(count==0)begin dac_sclk<=0;count<=a_half-1'b1;state<=ST_HIGH;end else count<=count-1'b1;
+                ST_LOW:if(count==0)begin
+                    dac_sclk<=0;count<=fast_frame ? 1 : a_half-1'b1;
+                    // Last fast falling edge at t=117. End SYNC on t=118,
+                    // then return SCLK high at t=119 without changing SDIN.
+                    state<=(fast_frame && bit_index==0) ? ST_END : ST_HIGH;
+                end else count<=count-1'b1;
                 ST_HIGH:if(count==0)begin
                     dac_sclk<=1;
                     if(bit_index==0)state<=ST_END;
                     else begin bit_index<=bit_index-1'b1;shift<={shift[22:0],1'b0};dac_sdin<=shift[22];count<=a_half-1'b1;state<=ST_LOW;end
                 end else count<=count-1'b1;
                 ST_END:begin
-                    dac_sync_n<=1;count<=GUARD_TICKS-1;state<=ST_GUARD;
+                    // Fast: 3 guard ticks + acceptance + 3 mapping ticks before
+                    // the next launch at t=125 (SYNC high for >=7 ticks).
+                    dac_sync_n<=1;count<=fast_frame ? 2 : GUARD_TICKS-1;state<=ST_GUARD;
                     if(is_sample)begin last_code<={12'd0,tx_code};write_count<=write_count+1'b1;end
                     else if(init_index==2)last_code<=a_clear;
                 end
-                ST_GUARD:if(count==0)begin
-                    if(initialized)state<=ST_IDLE;else begin init_index<=init_index+1'b1;state<=ST_INIT;end
-                end else count<=count-1'b1;
+                ST_GUARD:begin
+                    dac_sclk<=1;
+                    if(count==0)begin
+                        if(initialized)state<=ST_IDLE;else begin init_index<=init_index+1'b1;state<=ST_INIT;end
+                    end else count<=count-1'b1;
+                end
                 ST_CLEAR:if(count==0)begin dac_clr_n<=1;last_code<=a_clear;state<=ST_IDLE;end else count<=count-1'b1;
                 default:state<=ST_RESET;
             endcase
