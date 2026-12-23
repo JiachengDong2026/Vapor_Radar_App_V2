@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module tb_member1_ad4630_dual;
+module tb_member1_ad4630_dual #(parameter FAST=0);
     reg  sys_clk=0;
     reg  rst_sys_n=0;
     reg [63:0] timestamp_now=0;
@@ -202,6 +202,13 @@ module tb_member1_ad4630_dual;
             @(negedge sys_clk);cfg_valid=0;cfg_write=0;
         end
     endtask
+    task check_reg;
+        input [31:0] a,expected;
+        begin @(negedge sys_clk);cfg_valid=1;cfg_write=0;cfg_addr=a;#1;
+            if(!cfg_ready || cfg_error || cfg_rdata!==expected)$fatal(1,"read %h got %h expected %h",a,cfg_rdata,expected);
+            @(negedge sys_clk);cfg_valid=0;
+        end
+    endtask
     task start_cycle;
         input [31:0] n;
         begin @(negedge sys_clk);wms0_cycle_id=n;wms1_cycle_id=n;wms0_scan_start=1;wms1_scan_start=1;
@@ -238,14 +245,41 @@ module tb_member1_ad4630_dual;
     initial begin
         repeat(10)@(negedge sys_clk);rst_sys_n=1;time_sync_valid=1;raw1_ready=1;
         write_reg(32'h403c,1);write_reg(32'h413c,1);
+        if(FAST)begin
+            wait(dut.g_dual.u_adc_dual.initialized);
+            // A pending DLIA calculation must not install stale coefficients
+            // when the ADC finishes changing the input clock first.
+            write_reg('h4010,1500000);write_reg('h4004,4);
+            repeat(25)@(negedge sys_clk);write_reg('h5004,4);
+            repeat(180)@(negedge sys_clk);
+            check_reg('h501c,10000);check_reg('h50fc,1492537);
+            check_reg('h50e8,1000000);check_reg('h500c,'h100);
+            write_reg('h500c,'h100);
+            // No built-in coefficients for this intermediate high rate.
+            @(negedge sys_clk);cfg_valid=1;cfg_write=1;cfg_addr='h5004;cfg_wdata=4;cfg_wstrb=15;#1;
+            if(!cfg_ready || !cfg_error || cfg_error_code[11:8]!==7)$fatal(1,"UNSUPPORTED_DLIA_RATE");
+            @(negedge sys_clk);cfg_valid=0;cfg_write=0;
+            check_reg('h500c,'h10);write_reg('h500c,'h10);
+            write_reg(32'h4010,2000000);write_reg(32'h4004,4);repeat(120)@(negedge sys_clk);
+            write_reg(32'h5058,2000);write_reg(32'h5158,500);
+        end
         write_reg(32'h5020,7);write_reg(32'h5120,7);
         write_reg(32'h501c,100000);write_reg(32'h511c,100000);
         write_reg(32'h5004,4);write_reg(32'h5104,4);
         wait(dut.g_dual.u_adc_dual.initialized);
-        if(raw0_sample_rate_hz!=1000000 || raw1_sample_rate_hz!=1000000)$fatal(1,"sample rate export");
+        if(FAST)begin
+            repeat(180)@(negedge sys_clk);
+            check_reg('h5024,'h00040103);check_reg('h5124,'h00040103);
+            check_reg('h50e8,1960784);check_reg('h51e8,1960784);
+            check_reg('h500c,0);check_reg('h510c,0);
+            if(!dut.u_dila0.fast_profile || !dut.u_dila1.fast_profile || dut.u_dila0.decimation!=20 ||
+               dut.u_dila1.decimation!=20 || dut.u_dila0.rate_actual!=98039 || dut.u_dila1.rate_actual!=98039)
+                $fatal(1,"FAST_DLIA_PROFILE");
+        end
+        if(raw0_sample_rate_hz!=(FAST?1960784:1000000) || raw1_sample_rate_hz!=raw0_sample_rate_hz)$fatal(1,"sample rate export");
         write_reg(32'h4004,1);write_reg(32'h4104,1);write_reg(32'h5004,1);write_reg(32'h5104,1);
         // Check the first conversions before the pin model deliberately clips at index 2.
-        start_cycle(1);repeat(150)@(negedge sys_clk);
+        start_cycle(1);repeat(FAST?100:150)@(negedge sys_clk);
         if(!raw_seen || dut.u_dila0.in_sat_count!=0 || dut.u_dila1.in_sat_count!=0)
             $fatal(1,"startup check outside the unclipped conversion window");
         if(dut.u_dila0.error_status[7] || dut.u_dila1.error_status[7])
@@ -259,11 +293,19 @@ module tb_member1_ad4630_dual;
         wms0_phase_valid=0;wms1_phase_valid=0;
         write_reg(32'h4004,0);write_reg(32'h4104,0);write_reg(32'h5004,0);write_reg(32'h5104,0);
         repeat(10000)@(negedge sys_clk);
-        if(frames0!=3||frames1!=3||raw_seen<100)$fatal(1,"frame counts %0d %0d raw %0d",frames0,frames1,raw_seen);
+        if(frames0!=3||frames1!=3||raw_seen<(FAST?1100:100))$fatal(1,"frame counts %0d %0d raw %0d",frames0,frames1,raw_seen);
         if(dut.raw0_drops==0||dut.din0_drops!=0||dut.din1_drops!=0)$fatal(1,"RAW backpressure leaked into DILA");
         write_reg(32'h4004,8);write_reg(32'h5004,8);repeat(5)@(negedge sys_clk);
         if(raw0_valid||dila0_valid||dut.din0_valid)$fatal(1,"clear left queued data");
         if(!raw0_idle || !raw1_idle || !dila0_idle || !dila1_idle || raw0_fifo_level!=0 || raw1_fifo_level!=0 || dila0_fifo_level!=0 || dila1_fifo_level!=0)$fatal(1,"exported idle/levels after STOP/CLEAR");
+        if(FAST)begin
+            write_reg('h4010,1000000);write_reg('h4004,4);repeat(120)@(negedge sys_clk);
+            write_reg('h5004,4);write_reg('h5104,4);repeat(180)@(negedge sys_clk);
+            check_reg('h5024,'h00040101);check_reg('h5124,'h00040101);
+            check_reg('h50e8,1000000);check_reg('h51e8,1000000);
+            check_reg('h5050,10);check_reg('h5150,10);
+            $display("RATE_SWITCH_PASS concurrent change, unsupported profile, fast, default");
+        end
         $display("MEMBER1_AD4630_DUAL_PASS shared_pin_model raw_independence cfg metadata stop frames=%0d/%0d",frames0,frames1);$finish;
     end
     initial begin #3000000;$fatal(1,"wrapper timeout");end

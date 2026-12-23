@@ -1,3 +1,5 @@
+> 2026-12-23 双 AD4630 高速修订：ADC0 `+10` 最高请求 2000000，最短 51 SYS ticks，ADC0/1 `+14` 最高回读 1960784。仅双路共享模式适用，ADC1 `+10` 仍只读。改速、滤波及 RAW 容量见[高速修订](../../INTEGRATION_REVISION_20261223_ADC_DAC.md)。
+
 > 2026-11-16 PPS补充：WMS +4C=1选择PPS单次同步扫描，ADC页/DLIA页不新增地址。DLIA须MODE.bit0=1，ADC保持连续采样；按CNV锁存的实际DAC窗口标签筛选，窗口外数据正常丢弃。每次实际起点清SOS历史和抽取计数，正常终点封帧且不因等待态置partial，中止/错误另标。活动扫描中DLIA COMMIT返回BUSY=8，推荐停止排空后配置。自定义SOS采样率不匹配置ERROR.bit8并消费丢弃输入以完成收尾，匹配恢复前不接受新PPS。完整启动、停机和数据关联见[PPS对接规范](../PPS_WMS_DLIA_HOST_HANDOFF_20261116.md)。
 
 > 2026-11-16：DLIA新增2～8阶主机SOS系数上传，扩展+60…+FC；完整字段、字节布局、原子提交和错误恢复以[SOS对接规范](../DLIA_SOS_HOST_HANDOFF_20261116.md)为准。默认内置profile保留，自定义profile为80000000|阶数。
@@ -12,7 +14,7 @@
 
 CONTROL +04: bit0 enable (RW), bit1 soft reset pulse, bit2 commit pulse, bit3 clear pulse. Pulse bits read zero. A write with bit0=0 disables the channel; software must preserve enable when issuing an enabled commit (write5). Commit while already pending is rejected. Ordinary shadows can be written while pending, affecting only a subsequent commit; DLIA filter-upload registers reject writes while pending. DLIA commit cannot be combined with reset/clear.
 
-## ADC pages
+## ADC pages (legacy separate ADC devices)
 
 | Offset | Access | Meaning |
 |---|---|---|
@@ -44,13 +46,13 @@ The PHY initializes at power-up even when acquisition enable is zero. ADC0 reset
 |00|RO|00300101 or00310101 (source0030/0031, module version0101)|
 |04|RW/pulse|CONTROL|
 |08|RO|bit0 enable, bit1 implementation ready, bit2 commit pending, bit4 enable, bit5 point level>=MAX_POINTS, bit6 overflow, bit7 any error, bit8 current time-sync valid|
-|0C|W1C|error bit2 input/frame overflow, bit4 bad cfg, bit5 point lost due busy magnitude, bit6 filter saturation, bit7 sample error/invalid WMS phase, bit8 custom SOS input-rate mismatch|
+|0C|W1C|error bit2 input/frame overflow, bit4 bad cfg, bit5 point lost due busy magnitude, bit6 filter saturation, bit7 sample error/invalid WMS phase, bit8 active or pending input-rate mismatch|
 |10|RW shadow|Independent reference frequency in mHz:1..1000000000; default1000000|
 |14|RW shadow|1f phase offset, U32 turn|
 |18|RW shadow|2f phase correction, U32 turn|
 |1C|RW shadow|Requested output Hz;1..input_rate/8, default10000|
 |20|RW shadow|MODE bit0 WMS reference (else independent), bit1 magnitude enable, bit2 LPF bypass. Bits31:3 rejected. Formats0/2 require bit1=1. Default3.|
-|24|RO|Built-in profile00040101 (1M) or00040102 (12.5M); custom SOS profile80000000 OR order|
+|24|RO|Built-in profile00040101 (1M) or 00040102 (12.5M) or 00040103 (1960784 Hz); custom SOS profile80000000 OR order|
 |28|RO|Numeric descriptor20112E10: sample32, LUTQ1.17, coeff46 fractional, state16 fractional|
 |2C|W1C|Input saturation count|
 |30|W1C|Mixer saturation count|

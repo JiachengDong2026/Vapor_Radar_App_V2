@@ -94,7 +94,7 @@
 `define REG_DAC_WRITE_COUNT         8'h28
 `define REG_DAC_SPI_ERROR_COUNT     8'h2C
 `define REG_DAC_DEVICE_ID_RAW       8'h30
-// DAC 1.4: active waveform clock and maximum selectable update rate.
+// DAC 1.5: +24=22222223 opts into DDR; +3C actual SPI, +40 max WMS request.
 `define REG_DAC_SPI_CLK_HZ_ACT      8'h3C
 `define REG_DAC_MAX_UPDATE_HZ       8'h40
 
@@ -115,6 +115,10 @@
 // ADC1 offsets. Formal DUAL_AD4630=1: AD4630 CH1, 24-bit shared-rate.
 // +10/+14 read the ADC0 active rate; +30/+34 read shared CNV/timeout.
 // +38 reads MODES=0x80; +40 is absent. Legacy ADC3660 aliases below remain.
+// Dual AD4630 only, SYS100. 50 ticks cannot meet 500 ns with clock tolerance.
+`define ADC_DUAL_MAX_REQUEST_HZ    2000000
+`define ADC_DUAL_MIN_PERIOD        51
+`define ADC_DUAL_FAST_RATE_HZ      1960784
 `define ADC_DUAL_AD4630_ID0        32'h0020_0101
 `define ADC_DUAL_AD4630_ID1        32'h0021_0101
 `define REG_ADC1_SHARED_CNV_TICKS  8'h30

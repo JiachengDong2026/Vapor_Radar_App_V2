@@ -41,4 +41,4 @@ EPSILON启用后先被动接收有效FDILink，约2.5秒未收到有效帧才执
 
 CLOCK RESET_MASK bits0..5为ADC/DILA、WMS/DAC、传感器、电机、stream/packetizer、USB/GPIF。复位先排空响应/数据；时间戳与系统诊断持久保存。FX3 FLAG A被观察到后锁存link_ready，它不是实时USB在线标志。FPGA内部复位与FX3物理reset分别控制。
 
-AD4630保留四lane SDR、1MSPS、SCK25MHz、配置SPI5MHz及两SYS周期CS hold；ADC3660保留50MHz DDR采样CDC；DAC v1.4 在 SYS100 下 SPI 请求上限 20 MHz，原档最高 16.666666 MHz，高速档 20 MHz（每路最高 800000 点/s），见[寄存器及切换条件](../protocol/source_reference/WMS_DAC_REGISTER_MAP.md)。正式验收需要本版完整route和pad checker，不能引用独立工程时序替代。
+双 AD4630 四 lane SDR，默认 1 MS/s，采集 SCK 50 MHz、配置 SPI 5 MHz、CS hold 两 SYS 周期；双路最高回读 1960784 S/s。旧 ADC3660 路径保留 50 MHz DDR 采样 CDC。DAC v1.5 默认保留原节拍，可显式启用 DDR SCLK，最高回读 884955 点/s，见[高速修订](../INTEGRATION_REVISION_20261223_ADC_DAC.md)。正式验收需要本版完整route和pad checker，不能引用独立工程时序替代。

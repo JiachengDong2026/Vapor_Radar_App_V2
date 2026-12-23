@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=50000000);
+module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=50000000,FAST=0);
     reg CLK_FPGA_25MHZ=0;
     wire [31:0] FPGA_GPIF_DQ;
     wire [12:0] FPGA_GPIF_CTL;
@@ -55,7 +55,7 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
     wire ADC_ADC3660_RST;
     wire ADC_ADC3660_SYNC;
     wire ADC_ADC3660_SDIO;
-    vapor_lidar_top #(.SIMULATION(1),.DUAL_AD4630(1),.GPIF_CLK_HZ(GPIF_TEST_HZ),.RAW0_MAX_SAMPLES(512),.RAW1_MAX_SAMPLES(4096)) dut(
+    vapor_lidar_top #(.SIMULATION(1),.DUAL_AD4630(1),.GPIF_CLK_HZ(GPIF_TEST_HZ),.RAW0_MAX_SAMPLES(FAST?20480:512),.RAW1_MAX_SAMPLES(FAST?20480:4096)) dut(
         .HC2A_UART_RXD(1'b1),.CLK_FPGA_25MHZ(CLK_FPGA_25MHZ),
         .FPGA_GPIF_DQ(FPGA_GPIF_DQ),
         .FPGA_GPIF_CTL(FPGA_GPIF_CTL),
@@ -177,8 +177,11 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
     integer next_fragment[0:3],next_point[0:3],cycle_fragments[0:3],cycle_points[0:3];
     reg [31:0] stop_cycle[0:1];reg [3:0] stop_partial=0;
     reg [63:0] last_capture[0:1];reg [31:0] last_data0,last_data1;
-    integer lane,slot,fi,k,adc0_pattern_index=0,adc1_pattern_index=0;
+    integer lane,slot,fi,k,adc0_pattern_index=0,adc1_pattern_index=-1;
     reg [63:0] physical_capture_tick[0:32767];
+    // Compare the host's reconstructed RAW against captures before BRAM packing.
+    reg [31:0] raw_expected[0:65535];
+    integer raw_written[0:1],raw_read[0:1];
     integer physical_captures=0,physical_lookup;
     always @(posedge ADC_AD4630_CNV)begin
         physical_capture_tick[physical_captures]=dut.timestamp_now-1;
@@ -211,20 +214,29 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         if(dut.raw0_valid&&dut.raw0_ready)begin
             if(dut.raw0_data!==ad4630_pattern(adc0_pattern_index))$fatal(1,"ADC0 pin data order index=%d got=%h",adc0_pattern_index,dut.raw0_data);
             adc0_pattern_index=adc0_pattern_index+1;
-            if(capture_count[0]>0 && dut.raw0_capture_timestamp-last_capture[0]!=100)$fatal(1,"ADC0 sample spacing");
+            if(capture_count[0]>0 && dut.raw0_capture_timestamp-last_capture[0]!=(FAST?51:100))$fatal(1,"ADC0 sample spacing");
             if(dut.raw0_capture_phase_valid && dut.raw0_cycle_timestamp!==cycle_tick[dut.raw0_capture_cycle_id])$fatal(1,"ADC0 cycle tag");
+            if(FAST && dut.raw0_capture_phase_valid)begin
+                raw_expected[0+raw_written[0]]=dut.raw0_data;
+                raw_written[0]=raw_written[0]+1;
+            end
             capture_count[0]=capture_count[0]+1;last_capture[0]=dut.raw0_capture_timestamp;
         end
         if(dut.raw1_valid&&dut.raw1_ready)begin
             // START writes ADC0 and ADC1 on distinct bus cycles. CH1 may
             // join after the first shared conversion, so match its CNV tag.
-            adc1_pattern_index=-1;
-            for(physical_lookup=0;physical_lookup<physical_captures;physical_lookup=physical_lookup+1)
+            // Captures are ordered; find the matching tag without rescanning history.
+            physical_lookup=adc1_pattern_index;adc1_pattern_index=-1;
+            for(physical_lookup=physical_lookup+1;physical_lookup<physical_captures;physical_lookup=physical_lookup+1)
                 if(physical_capture_tick[physical_lookup]===dut.raw1_capture_timestamp)adc1_pattern_index=physical_lookup;
             if(adc1_pattern_index<0)$fatal(1,"ADC1 unknown physical capture");
             if(dut.raw1_data!==ad4630_ch1_pattern(adc1_pattern_index))$fatal(1,"ADC1 independent pin data index=%d got=%h",adc1_pattern_index,dut.raw1_data);
-            if(capture_count[1]>0 && dut.raw1_capture_timestamp-last_capture[1]!=100)$fatal(1,"ADC1 sample spacing");
+            if(capture_count[1]>0 && dut.raw1_capture_timestamp-last_capture[1]!=(FAST?51:100))$fatal(1,"ADC1 sample spacing");
             if(dut.raw1_capture_phase_valid && dut.raw1_cycle_timestamp!==cycle_tick[64+dut.raw1_capture_cycle_id])$fatal(1,"ADC1 cycle tag");
+            if(FAST && dut.raw1_capture_phase_valid)begin
+                raw_expected[32768+raw_written[1]]=dut.raw1_data;
+                raw_written[1]=raw_written[1]+1;
+            end
             capture_count[1]=capture_count[1]+1;last_capture[1]=dut.raw1_capture_timestamp;last_data1=dut.raw1_data;
         end
         for(k=0;k<4;k=k+1)if(sv[k]&&sr[k])begin
@@ -282,7 +294,7 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             end
             if(lane<2)begin
                 if((word_at(40)>>16)!=24 || word_at(52)!=0)$fatal(1,"AD4630 RAW width/format");
-                if(word_at(44)!==32'd1000000)$fatal(1,"RAW actual rate");
+                if(word_at(44)!==(FAST?1960784:1000000))$fatal(1,"RAW actual rate");
                 if(frame[40]==1)begin
                     if(payload!=20+word_at(48)*4)$fatal(1,"RAW1 size");
                     frag_count=1;frag_index=0;frag_first=0;frag_points=word_at(48);
@@ -293,10 +305,15 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
                     if(payload!=32+word_at(64)*4 || frag_count<2 || word_at(60)+word_at(64)>word_at(48))$fatal(1,"RAW2 fragment");
                     fragments[lane]=fragments[lane]+1;
                 end else $fatal(1,"RAW schema");
+                if(FAST)for(i=0;i<frag_points;i=i+1)begin
+                    if(raw_read[lane]>=raw_written[lane] || word_at((frame[40]==2?72:60)+4*i)!==raw_expected[lane*32768+raw_read[lane]])
+                        $fatal(1,"RAW payload lane=%d sample=%d",lane,raw_read[lane]);
+                    raw_read[lane]=raw_read[lane]+1;
+                end
             end else begin
                 frag_count=word_at(52)>>16;
                 frag_index=word_at(52)&65535;frag_first=word_at(56);frag_points=word_at(60);
-                if(word_at(40)!=2 || word_at(44)!=100000 || word_at(64)!=8 || payload!=32+word_at(60)*8 || word_at(60)>17)$fatal(1,"DILA schema/fragment");
+                if(word_at(40)!=2 || word_at(44)!=(FAST?98039:100000) || word_at(64)!=8 || payload!=32+word_at(60)*8 || word_at(60)>17)$fatal(1,"DILA schema/fragment");
                 if(frag_count>1)fragments[lane]=fragments[lane]+1;
             end
             if(word_at(32)!=fragment_cycle[lane])begin
@@ -341,22 +358,51 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             counts[n]=0;partial_count[n]=0;fragments[n]=0;beat_write[n]=0;beat_read[n]=0;frame_write[n]=0;frame_read[n]=0;building[n]=0;
             fragment_cycle[n]=32'hffffffff;next_fragment[n]=0;next_point[n]=0;cycle_fragments[n]=0;cycle_points[n]=0;
         end
-        for(n=0;n<2;n=n+1)begin capture_count[n]=0;last_capture[n]=0;stop_cycle[n]=32'hffffffff;end
+        for(n=0;n<2;n=n+1)begin raw_written[n]=0;raw_read[n]=0;capture_count[n]=0;last_capture[n]=0;stop_cycle[n]=32'hffffffff;end
         for(n=0;n<128;n=n+1)cycle_tick[n]=0;
         wait(CYUSB_RSTN);repeat(50)@(negedge CLK_FPGA_25MHZ);
         // Admit periodic P2 status as this test now runs beyond 10 ms.
         write_reg(32'h002c,2,0);write_reg(32'h0030,32'h00030000,0);write_reg(32'h0050,3,0);
         write_reg(32'h403c,1,0);write_reg(32'h413c,1,0);
-        write_reg(32'h2010,1000000,1);write_reg(32'h2110,2000000,1);
+        if(FAST)begin
+            wait(configured0);repeat(100)@(negedge CLK_FPGA_25MHZ);
+            write_reg(32'h4010,2000000,0);write_reg(32'h4004,4,0);
+            read_reg(32'h4114);if(read_value!==1960784)$fatal(1,"shared ADC rate");
+            for(n=0;n<2;n=n+1)begin
+                write_reg(32'h3024+n*256,22222223,0);write_reg(32'h3004+n*256,4,0);
+                write_reg(32'h201c+n*256,20000000,0);write_reg(32'h2028+n*256,884956,1);
+                read_reg(32'h202c+n*256);if(read_value!==884955)$fatal(1,"dual WMS rate");
+            end
+        end else begin
+            write_reg(32'h2010,1000000,1);write_reg(32'h2110,2000000,1);
+        end
         write_reg(32'h501c,100000,0);write_reg(32'h511c,100000,0);
         write_reg(32'h5040,17,0);write_reg(32'h5140,17,0);
-        write_reg(32'h5020,7,1);write_reg(32'h5120,7,1);
+        write_reg(32'h5020,FAST?3:7,1);write_reg(32'h5120,FAST?3:7,1);
         polls=0;read_reg(32'h4108);
         while(!read_value[1])begin #10000;read_reg(32'h4108);polls=polls+1;if(polls>50)$fatal(1,"AD4630 dual init");end
         read_reg(32'h4008);if(!read_value[1]||!configured0||!configured1)$fatal(1,"pin-model initialization");
         acquisition(6);$display("ADC_TOP_START_PASS time=%t",$time);
         wait(counts[0]>0&&counts[1]>0&&counts[2]>0&&counts[3]>0);
         $display("ADC_TOP_FIRST_FRAMES_PASS time=%t",$time);
+        if(FAST)begin
+            // One complete 100 Hz scan, plus a STOP-terminated partial scan.
+            #1500000;stop_sequence=command_sequence+1;acquisition(7);
+            wait(stop_completed);repeat(50000)@(negedge CLK_FPGA_25MHZ);
+            for(n=0;n<4;n=n+1)begin
+                if(fragments[n]==0 || frame_read[n]!=frame_write[n] || beat_read[n]!=beat_write[n] ||
+                   next_fragment[n]!=cycle_fragments[n])$fatal(1,"fast incomplete lane %d",n);
+            end
+            for(n=0;n<2;n=n+1)begin
+                if(raw_read[n]!=raw_written[n] || raw_read[n]<19607)$fatal(1,"RAW lost samples");
+                read_reg('h5024+n*256);if(read_value!=='h40103)$fatal(1,"fast LPF profile");
+                read_reg('h2044+n*256);if(read_value!==0)$fatal(1,"fast DAC overrun");
+            end
+            $display("RAW_SAMPLE_MATCH %d/%d LPF ON",raw_read[0],raw_read[1]);
+            if(stop_partial!==15 || capture_count[0]<19607 || capture_count[1]<19607)$fatal(1,"fast STOP or capture count");
+            read_reg(32'h701c);if(read_value!==0 || dut.protocol_errors!==0 || dut.crc_errors!==0)$fatal(1,"fast stream errors %d",read_value);
+            $display("FAST_SYSTEM_PASS ADC=%d/%d RAW=%d/%d DLIA=%d/%d production_drops=0 CRC STOP",capture_count[0],capture_count[1],counts[0],counts[1],counts[2],counts[3]);$finish;
+        end
         // The original stall must no longer exhaust either cycle queue.
         // RAW0 still truncates each 1000-point scan to the test's 512-point limit.
         host_stall=1;#6400000;

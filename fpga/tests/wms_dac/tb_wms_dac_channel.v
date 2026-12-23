@@ -17,7 +17,7 @@ module tb_wms_dac_channel;
     initial begin
         repeat(5)@(negedge clk);rst=1;repeat(1000)@(negedge clk);
         bus.read32('h2200,data);if(data!=='habcd0104)$fatal(1,"RELOCATED_WMS_ID");
-        bus.read32('h3200,data);if(data!=='hdcba0104)$fatal(1,"RELOCATED_DAC_ID");
+        bus.read32('h3200,data);if(data!=='hdcba0105)$fatal(1,"RELOCATED_DAC_ID");
         bus.outside('h2000);bus.outside('h3000);bus.outside('h10002200);
         bus.write32('h3204,1);bus.write32('h2214,0);bus.write32('h2220,0);bus.write32('h2218,'h20000000);
         bus.write32('h2228,200000);bus.write32('h2204,5);wait(frames>=8);#1;

@@ -79,7 +79,7 @@ module adc_channel_regs #(
                 8'h0c: cfg_rdata=error_status;
                 8'h10: begin
                     cfg_rdata=requested; merged=(requested & ~mask)|wd;
-                    if(cfg_write && (CHANNEL==0 ? (merged<1000 || merged>1000000) : merged!=DEFAULT_RATE)) cfg_error=1;
+                    if(cfg_write && (CHANNEL==0 ? (merged<1000 || merged>(SHARED_AD4630 ? `ADC_DUAL_MAX_REQUEST_HZ : 1000000)) : merged!=DEFAULT_RATE)) cfg_error=1;
                     if(SHARED_AD4630 && CHANNEL==1)begin cfg_rdata=shared_rate_actual;cfg_error=cfg_write;end
                 end
                 8'h14: begin cfg_rdata=(SHARED_AD4630 && CHANNEL==1)?shared_rate_actual:rate_actual;cfg_error=cfg_write;end
@@ -121,6 +121,9 @@ module adc_channel_regs #(
             default:cfg_error_code=5;
         endcase
     end
+    // Use the same guarded period for the sequencer and the actual-rate divider.
+    wire [31:0] guarded_period=(SHARED_AD4630 && div_result<`ADC_DUAL_MIN_PERIOD) ?
+        `ADC_DUAL_MIN_PERIOD : div_result;
     always @(posedge clk or negedge rst_n) begin
         if(!rst_n) begin
             enable<=0;raw_enable<=0;pending<=0;requested<=DEFAULT_RATE;
@@ -153,7 +156,7 @@ module adc_channel_regs #(
                 div_start<=1;div_state<=1;
             end
             if(div_done && div_state==1)begin
-                period_next<=div_result;div_num<=SYS_CLK_HZ;div_den<=div_result;
+                period_next<=guarded_period;div_num<=SYS_CLK_HZ;div_den<=guarded_period;
                 div_start<=1;div_state<=2;
             end
             if(div_done && div_state==2)begin
@@ -173,4 +176,3 @@ module adc_channel_regs #(
         end
     end
 endmodule
-

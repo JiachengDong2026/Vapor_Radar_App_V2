@@ -1,5 +1,6 @@
 `timescale 1ns/1ps
 `include "project_defs.vh"
+`include "register_map.vh"
 module dila_core #(
     parameter integer SYS_CLK_HZ=100000000,
     parameter integer INPUT_RATE_HZ=1000000,
@@ -39,10 +40,11 @@ module dila_core #(
     reg order_write_seen,coeff_upload_pending;
     reg coeff_active_custom,coeff_commit_custom;
     reg [959:0] coeff_shadow,coeff_commit,coeff_active;
-    wire filter_changed=(cutoff_active!=cutoff_commit) || (order_active!=order_commit) ||
+    wire fast_profile=design_rate_active==`ADC_DUAL_FAST_RATE_HZ;
+    wire filter_changed=(design_rate_active!=design_rate_commit) || (cutoff_active!=cutoff_commit) || (order_active!=order_commit) ||
         (coeff_active_custom!=coeff_commit_custom) ||
         (coeff_active_custom && coeff_commit_custom && (coeff_active!=coeff_commit ||
-        design_rate_active!=design_rate_commit || design_cutoff_active!=design_cutoff_commit));
+        design_cutoff_active!=design_cutoff_commit));
     wire custom_upload_requested=coeff_upload_pending || order_write_seen;
     wire coeff_bank_complete=&coeff_words_written;
     reg [1:0] calc_state;
@@ -142,7 +144,7 @@ module dila_core #(
             8'h18:cfg_rdata=phase2_shadow;
             8'h1c:begin cfg_rdata=rate_shadow;merged=(rate_shadow&~mask)|wd;if(cfg_write && (merged==0 || merged>(input_rate>>3)))cfg_error=1;end
             8'h20:begin cfg_rdata=mode_shadow;merged=(mode_shadow&~mask)|wd;if(cfg_write && (|merged[31:3] || (OUTPUT_FORMAT!=1 && !merged[1])))cfg_error=1;end
-            8'h24:begin cfg_rdata=coeff_active_custom?(32'h80000000|order_active):(INPUT_RATE_HZ==12500000?32'h00040102:32'h00040101);cfg_error=cfg_write;end
+            8'h24:begin cfg_rdata=coeff_active_custom?(32'h80000000|order_active):(INPUT_RATE_HZ==12500000?32'h00040102:fast_profile?32'h00040103:32'h00040101);cfg_error=cfg_write;end
             8'h28:begin cfg_rdata=32'h20112e10;cfg_error=cfg_write;end
             8'h2c:cfg_rdata=in_sat_count;
             8'h30:cfg_rdata=mix_sat_count;
@@ -172,7 +174,9 @@ module dila_core #(
             8'hFC:begin cfg_rdata=input_rate;cfg_error=cfg_write;end
             default:cfg_error=1;
         endcase
-        if(hit && cfg_write && ofs==4 && wd[2] && order_shadow==0 && cutoff_shadow!=1000 && input_rate!=INPUT_RATE_HZ)cfg_error=1;
+        // Never silently use the 1 MS/s bank for an intermediate high rate.
+        if(hit && cfg_write && ofs==4 && wd[2] && order_shadow==0 && input_rate!=INPUT_RATE_HZ &&
+           input_rate!=`ADC_DUAL_FAST_RATE_HZ && (cutoff_shadow!=1000 || input_rate>INPUT_RATE_HZ))cfg_error=1;
         if(hit && cfg_write && ofs==4 && wd[2] && !custom_upload_requested && coeff_active_custom && order_shadow!=0 && input_rate!=design_rate_active)cfg_error=1;
         if(hit && ofs[1:0]!=0)cfg_error=1;
     end
@@ -182,8 +186,9 @@ module dila_core #(
     wire input_new_cycle=!have_input_cycle || sample_tag[31:0]!=last_input_cycle;
     wire config_boundary_request=pending && prepared && (!enable || (pps_mode?!burst_open:(sample_valid && input_new_cycle)));
     wire config_pipeline_idle;
-    wire commit_rate_valid=!coeff_commit_custom || input_rate==design_rate_commit;
-    wire active_rate_valid=!coeff_active_custom || input_rate==design_rate_active;
+    wire commit_rate_valid=input_rate==input_rate_commit;
+    wire active_rate_valid=input_rate==design_rate_active ||
+        (!coeff_active_custom && !fast_profile && input_rate<=INPUT_RATE_HZ);
     wire burst_boundary=pps_mode && burst_close && config_pipeline_idle;
     wire burst_input=pps_mode && burst_open && !burst_close;
     // Readiness includes the previous frame's output handshake, so USB backpressure
@@ -267,7 +272,7 @@ module dila_core #(
     genvar section;
     generate for(section=0;section<2;section=section+1)begin : legacy_lpf_profiles
         dila_lpf_coefficients #(.INPUT_RATE_HZ(INPUT_RATE_HZ),.SECTION(section)) coefficients(
-            .cutoff_hz(cutoff_active),.b0(legacy_b0[section]),.b1(legacy_b1[section]),.a1(legacy_a1[section]),.a2(legacy_a2[section]));
+            .fast_profile(fast_profile),.cutoff_hz(cutoff_active),.b0(legacy_b0[section]),.b1(legacy_b1[section]),.a1(legacy_a1[section]),.a2(legacy_a2[section]));
     end endgenerate
     generate for(section=0;section<4;section=section+1)begin : lpf_cascade
         assign section_sat_counted[section]=section_saturation[section] && order_active>section*2;
@@ -418,7 +423,9 @@ module dila_core #(
                             coeff_commit<=coeff_shadow;coeff_commit_custom<=1;order_commit<=order_shadow;
                             design_rate_commit<=design_rate_shadow;design_cutoff_commit<=design_cutoff_shadow;
                         end else if(order_shadow==0)begin
-                            coeff_commit_custom<=0;order_commit<=4;design_rate_commit<=INPUT_RATE_HZ;design_cutoff_commit<=cutoff_shadow;
+                            coeff_commit_custom<=0;order_commit<=4;
+                            design_rate_commit<=input_rate==`ADC_DUAL_FAST_RATE_HZ ? input_rate : INPUT_RATE_HZ;
+                            design_cutoff_commit<=cutoff_shadow;
                         end else begin
                             coeff_commit<=coeff_active;coeff_commit_custom<=coeff_active_custom;order_commit<=order_active;
                             design_rate_commit<=design_rate_active;design_cutoff_commit<=design_cutoff_active;
@@ -527,4 +534,3 @@ module dila_core #(
         end
     end
 endmodule
-

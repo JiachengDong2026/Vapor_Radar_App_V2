@@ -92,10 +92,12 @@ module tb_ad4630_dual #(parameter integer MIN_DELAYS=0);
         wait(configured);repeat(10)@(negedge clk);
         read_reg('h4118,value);if(value!==32'h00011800)$fatal(1,"DUAL_CH1_FORMAT");
         write_reg('h4110,12500000,6);write_reg('h4130,'h210,6);write_reg('h4134,100,6);
-        write_reg('h4010,2000000,7);read_reg('h4010,value);if(value!=1000000)$fatal(1,"DUAL_INVALID_RATE_CHANGED");
+        write_reg('h4010,2000001,7);write_reg('h4010,2000000,0);read_reg('h4010,value);if(value!=2000000)$fatal(1,"DUAL_2MSPS_REQUEST_READBACK");
         if(rate0!=1000000||rate1!=1000000)$fatal(1,"DUAL_INITIAL_RATES");
-        write_reg('h4004,1,0);write_reg('h4104,1,0);guard_reset=1;enforce_period=1;
-        wait(received0>=16&&received1>=16);
+        write_reg('h4004,4,0);write_reg('h4104,4,0);repeat(120)@(negedge clk);
+        if(rate0!=1960784||rate1!=1960784)$fatal(1,"DUAL_2MSPS_COMMIT");
+        write_reg('h4004,1,0);write_reg('h4104,1,0);guard_reset=1;period_ns=510;enforce_period=1;
+        wait(received0>=256&&received1>=256);
         // CH1 backpressure must drop only CH1; physical conversions and CH0 continue.
         @(negedge clk);mr1=0;n0=received0;before_count=conversions;
         repeat(6000)@(negedge clk);
@@ -132,7 +134,7 @@ module tb_ad4630_dual #(parameter integer MIN_DELAYS=0);
         repeat(500)@(negedge clk);
         read_reg('h400c,value);if(!value[0])$fatal(1,"DUAL_TIMEOUT0_MISSING");
         read_reg('h410c,value);if(!value[0])$fatal(1,"DUAL_TIMEOUT1_MISSING");
-        $display("AD4630_DUAL_PASS ch0=%0d ch1=%0d conversions=%0d independent_lanes signed_boundaries WMS_tags rate reset backpressure drops timeout",received0,received1,conversions);
+        $display("AD4630_DUAL_PASS fast_period_ns=510 ch0=%0d ch1=%0d conversions=%0d independent_lanes signed_boundaries WMS_tags rate reset backpressure drops timeout",received0,received1,conversions);
         $finish;
     end
     initial begin #1000000;$fatal(1,"AD4630_DUAL_WATCHDOG");end

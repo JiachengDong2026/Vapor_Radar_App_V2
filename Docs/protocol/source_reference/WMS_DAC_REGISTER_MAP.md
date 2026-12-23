@@ -8,7 +8,7 @@ Frozen public offsets and widths come directly from the read-only public `regist
 
 | Offset | Name | Access | Definition |
 |---|---|---|---|
-|00|ID_VERSION|RO|module ID[31:16], major=1[15:8], minor[7:0] = 4 (WMS), 4 (DAC)|
+|00|ID_VERSION|RO|module ID[31:16], major=1[15:8], minor[7:0] = 4 (WMS), 5 (DAC)|
 |04|CONTROL|RW/strobe|bit0 enable; bit1 soft reset; bit2 commit; bit3 no-FIFO no-op; DAC only bit4 hardware clear; higher bits error|
 |08|STATUS|RO|bit0 enabled, bit1 ready, bit2 config pending, bit3 busy, bit4 online, bit6 WMS overrun, bit7 sticky error, bit8 time sync|
 |0C|ERROR|W1C|public CONFIG_RANGE bit4; WMS local UPDATE_OVERRUN bit8|
@@ -80,10 +80,16 @@ All RW transport/mapping registers are shadow, including legacy entries that sim
 |40|MAX_UPDATE_HZ (local extension)|RO|800000|
 |44|CLAMP_COUNT (local extension)|W1C|0|
 
-### DAC 1.4 (2026-12-23) — 100 MHz system clock
+### DAC 1.5 (2026-12-23) — opt-in DDR SCLK at SYS100
+
+With both outputs in a safe state, stop and drain WMS before changing the transport. For each DAC, write **22222223** to `+24`, commit, wait for reinitialization (including a CLEAR_CODE write), then verify `+40` = **884956**. Write this maximum request to WMS `+28`, commit and check WMS `+48` = 113 ticks, `+2C` = **884955** updates/s and DAC `+3C` = **22222222** Hz. A request of 884955 instead selects 114 ticks (the period division rounds up). WMS requests above `+40`, including 1000000, still fail with status 7. No analog settling guarantee is implied.
+
+The DDR serializer is selected only above 800000 actual updates/s. With SYNC falling at tick 0, SCLK falls at 2, 6.5, …, 105.5 (45 ns spacing). SYNC rises at 107, SCLK rises at 108 and the next SYNC fall is no earlier than 113. Acceptance to digital update takes 110 ticks. Only SCLK generation is DDR; the DAC receives 24 bits on 24 falling edges. Lower rates keep the following 1.4 behavior, including the reset default SPI request 20000000.
+
+### DAC 1.4 compatibility (2026-12-23) — 100 MHz system clock
 
 `+40` is the maximum acceptable WMS request with the committed SPI configuration. With SPI request 20000000, waveform writes at WMS **actual** rates above 609756 Hz use 20 MHz SPI. Initialization and lower rates retain symmetric 3+3 ticks (16666666 Hz). Smaller SPI requests retain the previous divider H=ceil(SYS/(2*request)) and capacity floor(SYS/(48*H+20)). `+3C` reports the waveform clock selected by the active configuration, not the clock of a possibly unfinished frame. Shadow writes do not switch an ongoing transfer. Use the coordinated WMS/DAC commit and verify WMS `+2C`, DAC `+3C/+40`. Requests above capacity (including 1000000) fail rather than silently downsample.
 
 At 800000 Hz the period is 125 ticks. Relative to SYNC falling at tick 0, SCLK captures bits 23..0 on ticks 2,7,...,117 (3 high, 2 low between captures). SYNC rises at 118 with LDAC low; SCLK returns high at 119. Mapping the next sample overlaps SYNC high; next SYNC fall is no earlier than 125. Acceptance to digital update takes 121 ticks instead of 148. Verify phase calibration after changing rates; neither the register nor SPI timing measures analog settling. Board-level qualification requires the routed top, not just the serializer test fixture.
 
-Valid code limits and clearcode are 20 bits, min<=clear<=max. Gain is unsigned UQ2.30, range 0 through just below 4. Offset is signed integer DAC codes. SPI request must be 1..20,000,000 Hz. DEVICE_CTRL reserves bits31:10 and bit0; binary bit4 and RBUF bit1 must stay set for the implemented board mapping. LINCOMP accepts only documented codes 0,9,10,11,12. SDODIS/DACTRI/OPGND can be configured explicitly; they can intentionally disable/clamp analog output despite successful digital writes.
+Valid code limits and clearcode are 20 bits, min<=clear<=max. Gain is unsigned UQ2.30, range 0 through just below 4. Offset is signed integer DAC codes. SPI request must be 1..20,000,000 Hz or exactly 22,222,223 Hz (v1.5 at SYS100 only). DEVICE_CTRL reserves bits31:10 and bit0; binary bit4 and RBUF bit1 must stay set for the implemented board mapping. LINCOMP accepts only documented codes 0,9,10,11,12. SDODIS/DACTRI/OPGND can be configured explicitly; they can intentionally disable/clamp analog output despite successful digital writes.

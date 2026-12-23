@@ -1,13 +1,13 @@
 `timescale 1ns/1ps
 // Compare every accepted WMS sample with the 24 bits decoded at the pads.
-module tb_dac_fast_dual;
+module tb_dac_fast_dual #(parameter DDR=0);
     reg clk=0,rst=0;
     always #5 clk=~clk;
     wire cv,cw,cr,ce;
     wire [31:0] ca,cd,rd;
     wire [3:0] cs;
     wire [1:0] sclk,sync_n,sdin,reset_n,clr_n,ldac_n,run;
-    integer period=125,k;
+    integer period=DDR?113:125,k;
     reg [31:0] data;
     cfg_test_bfm bus(.clk(clk),.rst_n(rst),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),
         .cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce));
@@ -33,7 +33,7 @@ module tb_dac_fast_dual;
             end
             if(dut.channels[g].channel.sample_applied)begin
                 #1;
-                if(!sync_n[g] || $time-start_tick!=(period==125?1211:1481))$fatal(1,"APPLIED_LATENCY");
+                if(!sync_n[g] || $time-start_tick!=(period==113?1101:period==125?1211:1481))$fatal(1,"APPLIED_LATENCY");
                 if(frame!=={4'h1,expected} || frames!==accepted+8)$fatal(1,"FRAME_ORDER ch=%d n=%d",g,accepted);
                 if(prev_tick!=0 && $time-prev_tick!=period*10)$fatal(1,"UPDATE_SPACING");
                 prev_tick=$time;completed=completed+1;
@@ -41,28 +41,30 @@ module tb_dac_fast_dual;
         end
         always @(negedge sync_n[g])begin launch_tick=$time;fall_tick=0;end
         always @(negedge sclk[g])if(!sync_n[g] && accepted>completed)begin
-            if(fall_tick==0 && $time-launch_tick!=(period==125?20:30))$fatal(1,"FIRST_FALL");
-            if(fall_tick!=0 && $time-fall_tick!=(period==125?50:60))$fatal(1,"SPI_PERIOD");
+            if(fall_tick==0 && $time-launch_tick!=(period<=125?20:30))$fatal(1,"FIRST_FALL");
+            if(fall_tick!=0 && $time-fall_tick!=(period==113?45:period==125?50:60))$fatal(1,"SPI_PERIOD");
             fall_tick=$time;
         end
         always @(posedge sclk[g])if(reset_n[g] && fall_tick!=0 && accepted!=0)begin
-            if($time-fall_tick!=(period==125?20:30))$fatal(1,"SPI_LOW");
+            if($time-fall_tick!=(period==113 && (fall_tick-launch_tick)%90==65?25:period<=125?20:30))$fatal(1,"SPI_LOW");
         end
     end endgenerate
     initial begin
         repeat(5)@(negedge clk);rst=1;repeat(1000)@(negedge clk);
         for(k=0;k<2;k=k+1)begin
-            bus.write32('h3024+k*256,20000000);bus.write32('h3004+k*256,5);
+            bus.write32('h3024+k*256,DDR?22222223:20000000);bus.write32('h3004+k*256,5);
         end
         repeat(700)@(negedge clk);
         for(k=0;k<2;k=k+1)begin
-            bus.read32('h3040+k*256,data);if(data!==800000)$fatal(1,"CAP");
+            bus.read32('h3040+k*256,data);if(data!==(DDR?884956:800000))$fatal(1,"CAP");
+            bus.read32('h3000+k*256,data);if(data[15:0]!==16'h0105)$fatal(1,"DAC_VERSION");
+            bus.write32('h2028+k*256,DDR?884957:800001);bus.expect_error(1,'h2004+k*256,5);
             bus.write32('h2028+k*256,1000000);bus.expect_error(1,'h2004+k*256,5);
             bus.write32('h200c+k*256,'hffffffff);
-            bus.write32('h201c+k*256,20000000);bus.write32('h2028+k*256,800000);
+            bus.write32('h201c+k*256,20000000);bus.write32('h2028+k*256,DDR?884956:800000);
             bus.write32('h2004+k*256,5);
-            bus.read32('h202c+k*256,data);if(data!==800000)$fatal(1,"FAST_RATE");
-            bus.read32('h303c+k*256,data);if(data!==20000000)$fatal(1,"FAST_SPI");
+            bus.read32('h202c+k*256,data);if(data!==(DDR?884955:800000))$fatal(1,"FAST_RATE");
+            bus.read32('h303c+k*256,data);if(data!==(DDR?22222222:20000000))$fatal(1,"FAST_SPI");
         end
         wait(ch[0].completed>=8001 && ch[1].completed>=8001);
         // Reset WMS during SPI: the in-flight frame must still be completed at full speed.
@@ -81,7 +83,7 @@ module tb_dac_fast_dual;
         end
         repeat(5000)@(negedge clk);
         if(run!==3 || ch[0].completed<8020 || ch[1].completed<8020)$fatal(1,"RESTART");
-        $display("TEST_PASS tb_dac_fast_dual 100Hz/20kHz dual 800k then 500k: %d/%d",ch[0].completed,ch[1].completed);
+        $display("TEST_PASS tb_dac_fast_dual 100Hz/20kHz dual DDR=%d then 500k: %d/%d",DDR,ch[0].completed,ch[1].completed);
         $finish;
     end
     initial begin #12000000;$fatal(1,"TIMEOUT");end

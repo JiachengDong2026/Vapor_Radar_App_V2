@@ -13,7 +13,7 @@ if {[llength $acap]!=1} {error "Expected one AD4630 capture serializer"}
 set aroot [file dirname [get_property NAME $acap]]
 set asys [get_clocks -of_objects [get_pins "$aroot/cap_sck_reg/C"]]
 if {[llength $asys]!=1 || abs([get_property PERIOD $asys]-10)>0.001} {error "AD4630 requires SYS100MHz"}
-puts $ar "AD4630 Rev0 Tables2/3/4, VIO1.8V, 25MHz capture H2; SYS100MHz +/-100ppm"
+puts $ar "AD4630 Rev0 Tables2/3/4, VIO1.8V, dual 50MHz / single 25MHz capture; SYS100MHz +/-100ppm"
 puts $ar "Board flight each direction0..1ns; output10pF; return SDO load<=5pF datasheet premise; interval uncertainty0.350ns. Board values are budgets, not measurements."
 proc areq {name have need} {
     global ar afail aworst
@@ -103,9 +103,10 @@ foreach mode {sample config} {
                         }
                     } else {
                         set hold [expr {$bound-$pu+$aedge}]
-                        # The next real falling SCK edge is HALF ticks AFTER
-                        # this sampling edge. Earliest board flight is zero.
-                        set next [expr {$half*$atick+$ae($clocktag,fall)+$tmin+$d}]
+                        # Dual capture coincides with launching the next fall.
+                        # MCP normalization above remains 2/1; no extra hold credit.
+                        set gap [expr {$ad4630_dual && $mode=="sample" ? 0 : $half}]
+                        set next [expr {$gap*$atick+$ae($clocktag,fall)+$tmin+$d}]
                         areq "${mode}_SDO${lane}_${edge}_hold" [expr {$next-$hold}] 0
                     }
                     puts $ar "  endpoint=$endpoint type=$type data=$d capture_bound=$bound corner=[get_property CORNER $path]"
@@ -116,11 +117,12 @@ foreach mode {sample config} {
     puts $ar "$mode checked_capture_arcs=$seen"
 }
 foreach {tag half high low csfirst cslast} {sck 2 4.2 4.2 9.8 4.2 cfg_sck 10 5.2 5.2 11.6 5.2} {
+    if {$ad4630_dual && $tag=="sck"} {set half 1}
     set cstag [expr {$tag=="sck"?"cs":"cfg_cs"}]
     areq "${tag}_period" [expr {2*$half*$atick-$aedge}] [expr {$tag=="sck"?9.8:11.6}]
     areq "${tag}_high" [expr {$half*$atick+$ae($tag,fall)-$al($tag,rise)-$aflight-$aedge}] $high
     areq "${tag}_low" [expr {$half*$atick+$ae($tag,rise)-$al($tag,fall)-$aflight-$aedge}] $low
-    set first [expr {$tag=="sck"?3:10}]
+    set first [expr {$tag=="sck"?($ad4630_dual?2:3):10}]
     set last [expr {$tag=="sck"?2:2}]
     areq "${tag}_CS_setup" [expr {$first*$atick+$ae($tag,rise)-$al($cstag,fall)-$aflight-$aedge}] $csfirst
     areq "${tag}_CS_hold" [expr {$last*$atick+$ae($cstag,rise)-$al($tag,fall)-$aflight-$aedge}] $cslast
@@ -129,11 +131,12 @@ areq cfg_SDI_setup [expr {10*$atick+$ae(cfg_sck,rise)-max($al(sdi,rise),$al(sdi,
 areq cfg_SDI_hold [expr {10*$atick+min($ae(sdi,rise),$ae(sdi,fall))-$al(cfg_sck,rise)-$aflight-$aedge}] 1.5
 areq cfg_CS_high [expr {4*$atick+$ae(cfg_cs,fall)-$al(cfg_cs,rise)-$aflight-$aedge}] 10
 areq CNV_high_min2ticks [expr {2*$atick+$ae(cnv,fall)-$al(cnv,rise)-$aflight-$aedge}] 10
-areq CNV_low_max20ticks [expr {80*$atick+$ae(cnv,rise)-$al(cnv,fall)-$aflight-$aedge}] 20
-areq CNV_period_min100ticks [expr {100*$atick-$aedge}] 500
+set min_period [expr {$ad4630_dual?51:100}]
+areq CNV_low_max20ticks [expr {($min_period-20)*$atick+$ae(cnv,rise)-$al(cnv,fall)-$aflight-$aedge}] 20
+areq CNV_period_min${min_period}ticks [expr {$min_period*$atick-$aedge}] 500
 areq CNV_to_CS_data_available [expr {31*$atick+$ae(cs,fall)-$al(cnv,rise)-$aflight-$aedge}] 300
 foreach tag {cs cfg_cs} {
-    areq "quiet_before_CNV_$tag" [expr {5*$atick+$ae(cnv,rise)-$al($tag,rise)-$aflight-$aedge}] 19.6
+    areq "quiet_before_CNV_$tag" [expr {($ad4630_dual?3:5)*$atick+$ae(cnv,rise)-$al($tag,rise)-$aflight-$aedge}] 19.6
 }
 areq quiet_after_CNV [expr {31*$atick+$ae(cs,fall)-$al(cnv,rise)-$aflight-$aedge}] 9.8
 areq RESET_low [expr {100*$atick+$ae(rst,rise)-$al(rst,fall)-$aflight-$aedge}] 50
@@ -141,4 +144,4 @@ areq RESET_to_SPI [expr {100000*$atick+$ae(cfg_cs,fall)-$al(rst,rise)-$aflight-$
 puts $ar [format "minimum_margin=%.3fns failing_checks=%d" $aworst $afail]
 close $ar
 if {$afail} {error "AD4630_PIN_TIMING_FAIL checks=$afail report=$ad4630_check_out/pad_timing.txt"}
-puts [format "AD4630_PIN_TIMING_PASS SCK=25MHz min_margin=%.3fns roundtrip_board<=2ns output_load10pF SDO_load<=5pF" $aworst]
+puts [format "AD4630_PIN_TIMING_PASS SCK=%dMHz min_margin=%.3fns roundtrip_board<=2ns output_load10pF SDO_load<=5pF" [expr {$ad4630_dual?50:25}] $aworst]

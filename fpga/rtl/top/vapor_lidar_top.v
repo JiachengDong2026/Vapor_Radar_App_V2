@@ -1,8 +1,8 @@
 `default_nettype none
 // Formal physical top. DUAL_AD4630 selects the two low-speed analog inputs.
 module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
-    DUAL_AD4630=1,HC2A_ENABLE=1,HC2A_DEFAULT_ADDRESS=99,RAW0_MAX_SAMPLES=16384,
-    RAW1_MAX_SAMPLES=(DUAL_AD4630 ? 16384 : 131072))(
+    DUAL_AD4630=1,HC2A_ENABLE=1,HC2A_DEFAULT_ADDRESS=99,RAW0_MAX_SAMPLES=(DUAL_AD4630 ? 20480 : 16384),
+    RAW1_MAX_SAMPLES=(DUAL_AD4630 ? 20480 : 131072))(
     input wire CLK_FPGA_25MHZ,
     inout wire [31:0] FPGA_GPIF_DQ,
     inout wire [12:0] FPGA_GPIF_CTL,

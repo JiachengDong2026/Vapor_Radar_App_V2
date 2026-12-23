@@ -179,14 +179,14 @@ module adc_ad4630_dual_if #(
         if(!rst_sys_n)begin
             state<=0;timer<=0;adc_rst_n<=1;adc_cnv<=0;initialized<=0;
             timeout_pulse<=0;sample_pulse<=0;period_count<=0;conversion_age<=0;
-            quiet_count<=4;
+            quiet_count<=2;
             cap_cs<=1;cap_sck<=0;busy_seen<=0;spi_start<=0;init_index<=0;
             sample_word0<=0;sample_word1<=0;shift_word0<=0;shift_word1<=0;nibble_count<=0;
             capture_tag0<=0;capture_tag1<=0;in_flight0<=0;in_flight1<=0;
         end else if(soft_reset0)begin
             state<=0;timer<=0;adc_rst_n<=1;adc_cnv<=0;initialized<=0;
             timeout_pulse<=0;sample_pulse<=0;period_count<=0;cap_cs<=1;cap_sck<=0;
-            quiet_count<=4;
+            quiet_count<=2;
             spi_start<=0;init_index<=0;in_flight0<=0;in_flight1<=0;
         end else begin
             spi_start<=0;timeout_pulse<=0;sample_pulse<=0;
@@ -199,7 +199,7 @@ module adc_ad4630_dual_if #(
             end else period_count<=0;
             // Keep the ADC digital interface quiet before the next CNV even
             // after a late BUSY response or an exhausted sample-period timer.
-            if(!adc_cs_n || adc_sck)quiet_count<=4;
+            if(!adc_cs_n || adc_sck)quiet_count<=2;
             else if(quiet_count!=0)quiet_count<=quiet_count-1'b1;
             case(state)
                 0:if(timer==BOOT_TICKS-1)begin timer<=0;adc_rst_n<=0;state<=1;end else timer<=timer+1'b1;
@@ -231,24 +231,20 @@ module adc_ad4630_dual_if #(
                         timeout_pulse<=1;adc_cnv<=0;state<=6;
                     end
                 end
-                8:if(timer==1)begin state<=9;timer<=0;end else timer<=timer+1'b1;
-                9:begin
-                    cap_sck<=1;
-                    shift_word0<={shift_word0[19:0],adc_sdo[0],adc_sdo[1],adc_sdo[2],adc_sdo[3]};
-                    shift_word1<={shift_word1[19:0],adc_sdo[4],adc_sdo[5],adc_sdo[6],adc_sdo[7]};
-                    state<=12;
-                end
-                // Two SYS ticks per half-cycle leave a routed SCK/SDO
-                // round-trip budget; capture SCK is 25 MHz at SYS=100 MHz.
-                12:state<=10;
+                // CS to first rise: 20 ns. Sample on the SYS edge launching
+                // each fall, 30 ns after CS / 20 ns after the preceding fall.
+                // The new nibble cannot arrive until after the pad round trip.
+                8:state<=9;
+                9:begin cap_sck<=1;state<=10;end
                 10:begin
                     cap_sck<=0;
-                    if(nibble_count==5)begin sample_word0<=shift_word0;sample_word1<=shift_word1;sample_pulse<=1;state<=13;end
-                    else begin nibble_count<=nibble_count+1'b1;state<=14;end
+                    shift_word0<={shift_word0[19:0],adc_sdo[0],adc_sdo[1],adc_sdo[2],adc_sdo[3]};
+                    shift_word1<={shift_word1[19:0],adc_sdo[4],adc_sdo[5],adc_sdo[6],adc_sdo[7]};
+                    if(nibble_count==5)state<=11;
+                    else begin nibble_count<=nibble_count+1'b1;state<=9;end
                 end
-                13:state<=11;
-                14:state<=9;
-                11:begin cap_cs<=1;state<=6;end
+                11:begin sample_word0<=shift_word0;sample_word1<=shift_word1;sample_pulse<=1;state<=12;end
+                12:begin cap_cs<=1;state<=6;end
                 default:state<=0;
             endcase
         end

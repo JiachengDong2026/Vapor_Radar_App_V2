@@ -1,4 +1,4 @@
-# Reusable AD4630 H=2 capture timing contract, SYS=100 MHz.
+# Reusable AD4630 two-tick return (dual 50 MHz, legacy 25 MHz) timing contract, SYS=100 MHz.
 # The multi-cycle constraints reflect the real SCK-fall to capture interval.
 # Routed end-to-end signoff MUST also run check_ad4630_pin_timing.tcl.
 # Input16ns is an implementation allocation, not a substituted ADC tDSDO:
