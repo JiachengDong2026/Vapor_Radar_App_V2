@@ -8,6 +8,8 @@ import shutil
 import sys
 import uuid
 
+from program import check_qualification
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
@@ -17,19 +19,11 @@ def main():
     ap.add_argument('--vivado', type=Path, default=Path('D:/AMD_Enterprise/2025.1/Vivado/bin/vivado.bat'))
     ap.add_argument('--version', required=True)
     args = ap.parse_args()
-    q = json.loads(args.qualification.read_text(encoding='utf-8-sig'))
-    for key in ('pass', 'cdc_inventory_match', 'cdc_structure_pass'):
-        if q.get(key) is not True:
-            raise ValueError('Missing successful qualification: ' + key)
-    for key in ('wns_ns', 'whs_ns', 'bus_skew_min_slack_ns'):
-        if not isinstance(q.get(key), (int, float)) or q[key] < 0:
-            raise ValueError('Timing not qualified: ' + key)
-    if q.get('route_errors') != 0 or not q.get('bus_skew_checks'):
-        raise ValueError('Route/bus skew qualification missing')
+    report = args.qualification.read_bytes()
+    q = json.loads(report.decode('utf-8-sig'))
     bit = Path(q['bit'])
     digest = hashlib.sha256(bit.read_bytes()).hexdigest()
-    if digest != q['bit_sha256']:
-        raise ValueError('Qualified BIT hash mismatch')
+    check_qualification(q, digest)
     root = args.root.resolve()
     versions = root / 'versions'
     versions.mkdir(parents=True, exist_ok=True)
@@ -38,12 +32,16 @@ def main():
         staging = versions / ('staging-' + uuid.uuid4().hex)
         staging.mkdir()
         shutil.copy2(bit, staging / 'vapor_lidar_top.bit')
-        shutil.copy2(args.qualification, staging / 'qualification.json')
+        (staging / 'qualification.json').write_bytes(report)
         if hashlib.sha256((staging / 'vapor_lidar_top.bit').read_bytes()).hexdigest() != digest:
             raise ValueError('Copy hash mismatch')
         staging.rename(dest)
     elif hashlib.sha256((dest / 'vapor_lidar_top.bit').read_bytes()).hexdigest() != digest:
         raise ValueError('Existing version has been modified')
+    else:
+        # This directory is immutable: the loader will see the archived report.
+        archived = json.loads((dest / 'qualification.json').read_text(encoding='utf-8-sig'))
+        check_qualification(archived, digest)
     for name in ('program.py', 'program.tcl'):
         temporary = root / (name + '.tmp')
         shutil.copy2(Path(__file__).parent / name, temporary)
@@ -52,7 +50,7 @@ def main():
                 'bit_sha256': digest, 'vivado': str(args.vivado.resolve()), 'jtag_serial': '13620207920cf6',
                 'source_qualification': str(args.qualification.resolve())}
     current = root / 'current.json'
-    if current.exists():
+    if current.exists() and json.loads(current.read_text(encoding='utf-8'))['bit_sha256'] != digest:
         shutil.copy2(current, root / 'previous.json')
     temporary = root / 'current.json.tmp'
     temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')

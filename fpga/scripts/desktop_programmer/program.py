@@ -4,7 +4,6 @@ import datetime
 import hashlib
 import json
 import math
-import msvcrt
 import os
 from pathlib import Path
 import queue
@@ -91,11 +90,40 @@ def sha256(path, show_progress):
     return digest.hexdigest()
 
 
+def check_qualification(q, digest):
+    if q.get('bit_sha256') != digest:
+        raise ValueError('Qualified BIT hash mismatch')
+    for key in ('pass', 'cdc_inventory_match', 'cdc_structure_pass'):
+        if q.get(key) is not True:
+            raise ValueError('Missing successful qualification: ' + key)
+    for key in ('range_boot_100mhz_pass', 'range_link_100mhz_pass',
+                'gpif_session_assertions_pass', 'usb_boot_100mhz_pass'):
+        if key in q and q[key] is not True:
+            raise ValueError('Simulation not qualified: ' + key)
+    for key in ('wns_ns', 'whs_ns', 'bus_skew_min_slack_ns', 'wpws_ns',
+                'adc_min_margin_ns', 'dac_min_margin_ns', 'tns_ns', 'ths_ns'):
+        # Older packages only recorded the first three timing metrics.
+        if key not in q and key not in ('wns_ns', 'whs_ns', 'bus_skew_min_slack_ns'):
+            continue
+        value = q.get(key)
+        if (type(value) not in (float, int) or not math.isfinite(value) or value < 0
+                or (key in ('tns_ns', 'ths_ns') and value != 0)):
+            raise ValueError('Timing not qualified: ' + key)
+    if type(q.get('route_errors')) is not int or q['route_errors'] != 0:
+        raise ValueError('Invalid route_errors')
+    if type(q.get('bus_skew_checks')) is not int or q['bus_skew_checks'] <= 0:
+        raise ValueError('Invalid bus_skew_checks')
+
+
 def validated_image(root, show_progress):
     manifest = json.loads((root / 'current.json').read_text(encoding='utf-8'))
+    digest = manifest['bit_sha256']
     version = (root / manifest['directory']).resolve()
-    if not version.is_relative_to((root / 'versions').resolve()):
+    if (not re.fullmatch('[0-9a-f]{64}', digest)
+            or version != (root / 'versions').resolve() / digest):
         raise ValueError('Invalid version directory')
+    q = json.loads((version / 'qualification.json').read_text(encoding='utf-8-sig'))
+    check_qualification(q, digest)
     bit = version / 'vapor_lidar_top.bit'
     if sha256(bit, show_progress) != manifest['bit_sha256']:
         raise ValueError('BIT hash mismatch; refusing to program')
@@ -103,6 +131,8 @@ def validated_image(root, show_progress):
 
 
 def main():
+    import msvcrt
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parent)
     parser.add_argument('--check', action='store_true', help='Validate package only; no JTAG')
