@@ -2,6 +2,7 @@
 `include "register_map.vh"
 `default_nettype none
 module wms_dac_dual(
+    input wire dac_clk,dac_phase_clk,dac_pad_clk,
     input wire sys_clk,input wire rst_sys_n,input wire [1:0] enable,
     input wire [63:0] timestamp_now,input wire time_sync_valid,
     input tri0 pps_pulse,input tri0 pps_qualified,
@@ -27,6 +28,7 @@ module wms_dac_dual(
     generate for(c=0;c<2;c=c+1)begin:channels
         wms_dac_channel #(.WMS_BASE(`REG_BASE_WMS0+c*256),.DAC_BASE(`REG_BASE_DAC0+c*256),
             .WMS_ID(`SRC_WMS0+c),.DAC_ID(16'h0012+c)) channel(
+        .dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
             .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.enable(enable[c]),.timestamp_now(timestamp_now),.time_sync_valid(time_sync_valid),
             .pps_pulse(pps_pulse),.pps_qualified(pps_qualified),.pps_tick(pps_tick),.pps_seq(pps_seq),
             .dlia_trigger_ready(dlia_trigger_ready[c]),.dlia_scan_drained(dlia_scan_drained[c]),.disciplined(disciplined[c]),.lane_ready(lane_ready[c]),.peer_ready(!disciplined[1-c] || lane_ready[1-c]),.pps_mode(pps_mode[c]),.scan_aborted(scan_aborted[c]),

@@ -47,6 +47,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     localparam [191:0] CFG_PAGES=192'h6a6968807067666564636261605150414031302120100100;
     reg [7:0] power_count=0;
     always @(posedge CLK_FPGA_25MHZ)if(power_count!=255)power_count<=power_count+1'b1;
+    wire dac_clk,dac_phase_clk,dac_pad_clk;
     wire sys_clk,gpif_clk,rst_power_n,rst_operational_n,rst_gpif_power_n,clock_locked;
     wire [31:0] clock_fault_ref,clock_fault_sys;
     wire rst_control_n,rst_adc_n,rst_wms_n,rst_sensors_n,rst_motor_n,rst_stream_n,rst_transport_n;
@@ -288,6 +289,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     wire dila1_idle;
 
     clk_rst_mgr #(.SIMULATION(SIMULATION),.GPIF_CLK_HZ(GPIF_CLK_HZ)) u_clock(
+        .dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
         .ref_clk(CLK_FPGA_25MHZ),
         .ext_reset_n(&power_count),
         .sw_global_reset(1'b0),
@@ -378,6 +380,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .clock_valid(rst_operational_n)
     );
     wms_dac_dual u_member2(
+        .dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
         .pps_pulse(sync_event_pulse),.pps_qualified(pps_qualified),.pps_tick(sync_event_tick),.pps_seq(sync_seq),
         .dlia_trigger_ready(pps_trigger_ready),.dlia_scan_drained(pps_scan_drained),.disciplined(disciplined),.pps_mode(pps_mode),.scan_aborted(scan_aborted),
         .sys_clk(sys_clk),

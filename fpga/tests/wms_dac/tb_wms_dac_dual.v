@@ -9,7 +9,10 @@ module tb_wms_dac_dual;
     reg [31:0] data,old_count;integer n;
     cfg_test_bfm bus(.clk(clk),.rst_n(rst),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce));
     time_sync_stub timebase(.clk(clk),.rst_n(rst),.timestamp_now(ts),.time_sync_valid(sync),.time_sync_seq(),.sync_event_pulse());
-    wms_dac_dual dut(.sys_clk(clk),.rst_sys_n(rst),.enable(enable),.timestamp_now(ts),.time_sync_valid(sync),
+    wire dac_clk,dac_phase_clk,dac_pad_clk;
+    clk_rst_mgr #(.SIMULATION(1)) serial_clocks(.ref_clk(clk),.ext_reset_n(1'b1),
+        .sw_global_reset(1'b0),.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk));
+    wms_dac_dual dut(.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),.sys_clk(clk),.rst_sys_n(rst),.enable(enable),.timestamp_now(ts),.time_sync_valid(sync),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce),
         .scan_start(scan),.cycle_id(cycles),.sine_phase(phases),.wms_running(running),.phase_valid(pv),.config_changed(changed),
         .dac_sclk(sclk),.dac_sync_n(sync_n),.dac_sdin(sdin),.dac_sdo(2'b0),.dac_rst_n(reset_n),.dac_clr_n(clr_n),.dac_ldac_n(ldac_n));

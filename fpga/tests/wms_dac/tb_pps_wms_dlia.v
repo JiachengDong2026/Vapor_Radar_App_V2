@@ -13,7 +13,10 @@ module tb_pps_wms_dlia;
     wire [1:0] disc,scan,pv,pm,aborted,tr,drained,ds,ss,sd,dr,dc,dl,mv,ml,ms,sr;
     wire [63:0] cycle,phase;wire [31:0] md[0:1],mc[0:1],mf[0:1];wire [63:0] mt[0:1];
     wire [19:0] code[0:1];
-    wms_dac_dual wms(.sys_clk(clk),.rst_sys_n(rst),.enable(2'b11),.timestamp_now(tick),.time_sync_valid(1'b1),
+    wire dac_clk,dac_phase_clk,dac_pad_clk;
+    clk_rst_mgr #(.SIMULATION(1)) serial_clocks(.ref_clk(clk),.ext_reset_n(1'b1),
+        .sw_global_reset(1'b0),.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk));
+    wms_dac_dual wms(.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),.sys_clk(clk),.rst_sys_n(rst),.enable(2'b11),.timestamp_now(tick),.time_sync_valid(1'b1),
         .pps_pulse(pps),.pps_qualified(qualified),.pps_tick(pps_tick),.pps_seq(pps_seq),.dlia_trigger_ready(tr),.dlia_scan_drained(drained),.disciplined(disc),.pps_mode(pm),.scan_aborted(aborted),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(ready[0]),.cfg_rdata(rdata[0]),.cfg_error(error[0]),
         .scan_start(scan),.phase_valid(pv),.cycle_id(cycle),.sine_phase(phase),

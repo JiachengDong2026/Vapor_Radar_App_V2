@@ -85,7 +85,10 @@ def main():
     for d in inc: flags += ['-i' if a.vivado_bin else '-I',d]
     if a.vivado_bin:
         project=work/'sources.prj'
-        project.write_text(''.join('verilog work '+chr(34)+str(f).replace(chr(92),'/')+chr(34)+'\n' for f in sources+models+[tests[n] for n in selected]+[glbl]))
+        wrappers = {'tb_dac_fast_dual': {'tb_dac_serial_dual','tb_dac_ddr_dual'},
+                    'tb_vapor_ad4630_dual_integration': {'tb_vapor_serial_fast','tb_vapor_ad4630_fast'}}
+        shared = [tests[n] for n,users in wrappers.items() if n not in selected and users.intersection(selected)]
+        project.write_text(''.join('verilog work '+chr(34)+str(f).replace(chr(92),'/')+chr(34)+'\n' for f in sources+models+shared+[tests[n] for n in selected]+[glbl]))
         run('xvlog',flags+['-prj',project],output/'compile.log')
     results=[]
     for name in selected:

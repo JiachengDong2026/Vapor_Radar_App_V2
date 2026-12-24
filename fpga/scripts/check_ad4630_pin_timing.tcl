@@ -131,7 +131,15 @@ areq cfg_SDI_setup [expr {10*$atick+$ae(cfg_sck,rise)-max($al(sdi,rise),$al(sdi,
 areq cfg_SDI_hold [expr {10*$atick+min($ae(sdi,rise),$ae(sdi,fall))-$al(cfg_sck,rise)-$aflight-$aedge}] 1.5
 areq cfg_CS_high [expr {4*$atick+$ae(cfg_cs,fall)-$al(cfg_cs,rise)-$aflight-$aedge}] 10
 areq CNV_high_min2ticks [expr {2*$atick+$ae(cnv,fall)-$al(cnv,rise)-$aflight-$aedge}] 10
-set min_period [expr {$ad4630_dual?51:100}]
+set min_period 100
+if {$ad4630_dual} {
+    set map_file [open [file join [file dirname [info script]] .. rtl include register_map.vh] r]
+    set map_text [read $map_file]
+    close $map_file
+    if {[regexp -all -line {^`define[ \t]+ADC_DUAL_MIN_PERIOD[ \t]+([0-9]+)[ \t]*$} $map_text -> min_period]!=1} {
+        error "Expected exactly one literal ADC_DUAL_MIN_PERIOD"
+    }
+}
 areq CNV_low_max20ticks [expr {($min_period-20)*$atick+$ae(cnv,rise)-$al(cnv,fall)-$aflight-$aedge}] 20
 areq CNV_period_min${min_period}ticks [expr {$min_period*$atick-$aedge}] 500
 areq CNV_to_CS_data_available [expr {31*$atick+$ae(cs,fall)-$al(cnv,rise)-$aflight-$aedge}] 300

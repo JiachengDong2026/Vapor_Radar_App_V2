@@ -7,7 +7,10 @@ module tb_wms_dac_channel;
     wire [19:0] code;wire [31:0] frames;
     reg [31:0] data;
     cfg_test_bfm bus(.clk(clk),.rst_n(rst),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce));
-    wms_dac_channel #(.WMS_BASE(32'h2200),.DAC_BASE(32'h3200),.WMS_ID(16'habcd),.DAC_ID(16'hdcba)) dut(
+    wire dac_clk,dac_phase_clk,dac_pad_clk;
+    clk_rst_mgr #(.SIMULATION(1)) serial_clocks(.ref_clk(clk),.ext_reset_n(1'b1),
+        .sw_global_reset(1'b0),.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk));
+    wms_dac_channel #(.WMS_BASE(32'h2200),.DAC_BASE(32'h3200),.WMS_ID(16'habcd),.DAC_ID(16'hdcba)) dut(.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
         .sys_clk(clk),.rst_sys_n(rst),.enable(1'b1),.timestamp_now(64'd12345678),.time_sync_valid(1'b1),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce),
         .scan_start(),.cycle_id(),.sine_phase(),.wms_running(),.phase_valid(),.config_changed(),
@@ -17,7 +20,7 @@ module tb_wms_dac_channel;
     initial begin
         repeat(5)@(negedge clk);rst=1;repeat(1000)@(negedge clk);
         bus.read32('h2200,data);if(data!=='habcd0104)$fatal(1,"RELOCATED_WMS_ID");
-        bus.read32('h3200,data);if(data!=='hdcba0105)$fatal(1,"RELOCATED_DAC_ID");
+        bus.read32('h3200,data);if(data!=='hdcba0106)$fatal(1,"RELOCATED_DAC_ID");
         bus.outside('h2000);bus.outside('h3000);bus.outside('h10002200);
         bus.write32('h3204,1);bus.write32('h2214,0);bus.write32('h2220,0);bus.write32('h2218,'h20000000);
         bus.write32('h2228,200000);bus.write32('h2204,5);wait(frames>=8);#1;

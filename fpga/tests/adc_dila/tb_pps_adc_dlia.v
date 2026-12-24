@@ -99,7 +99,10 @@ module tb_pps_adc_dlia;
     reg pps=0;reg [31:0] seq=0;reg [63:0] ptick=0;
     assign cfg_ready=ar|wr;assign cfg_error=ae|we;assign cfg_rdata=ad|wd;
     cfg_test_bfm bus(.clk(sys_clk),.rst_n(rst_sys_n),.cfg_valid(cfg_valid),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),.cfg_ready(cfg_ready),.cfg_error(cfg_error),.cfg_rdata(cfg_rdata));
-    wms_dac_dual wave(.sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.enable(2'b11),.timestamp_now(timestamp_now),.time_sync_valid(1'b1),
+    wire dac_clk,dac_phase_clk,dac_pad_clk;
+    clk_rst_mgr #(.SIMULATION(1)) serial_clocks(.ref_clk(sys_clk),.ext_reset_n(1'b1),
+        .sw_global_reset(1'b0),.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk));
+    wms_dac_dual wave(.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),.sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.enable(2'b11),.timestamp_now(timestamp_now),.time_sync_valid(1'b1),
         .pps_pulse(pps),.pps_qualified(1'b1),.pps_tick(ptick),.pps_seq(seq),.dlia_trigger_ready(tr),.dlia_scan_drained(drained),.pps_mode(pm),.scan_aborted(aborted),
         .cfg_valid(cfg_valid),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),.cfg_ready(wr),.cfg_error(we),.cfg_rdata(wd),
         .scan_start({wms1_scan_start,wms0_scan_start}),.phase_valid({wms1_phase_valid,wms0_phase_valid}),.cycle_id({wms1_cycle_id,wms0_cycle_id}),.sine_phase({wms1_sine_phase,wms0_sine_phase}),

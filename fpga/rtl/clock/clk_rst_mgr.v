@@ -1,3 +1,4 @@
+`timescale 1ns/1ps
 `default_nettype none
 // Board's 25 MHz AK17 reference -> 100 MHz sys and GPIF. SIMULATION supplies
 // already-scaled clocks for fast tests; the production branch uses MMCME4.
@@ -8,10 +9,21 @@ module clk_rst_mgr #(
 )(
     input wire ref_clk,ext_reset_n,sw_global_reset,
     output wire sys_clk,gpif_clk,rst_sys_n,rst_gpif_n,clocks_locked,
-    output wire rst_persistent_n
+    output wire rst_persistent_n,output wire dac_clk,dac_phase_clk,dac_pad_clk
 );
     wire clock_locked, sys_raw,gpif_raw;
     generate if(SIMULATION)begin:g_sim
+        // synthesis translate_off
+        reg serial=0;
+        integer edge_index;
+        initial forever begin
+            for(edge_index=0;edge_index<492;edge_index=edge_index+1)
+                #((((edge_index+1)*1000000/492)-(edge_index*1000000/492))*0.001) serial=!serial;
+        end
+        assign dac_clk=serial;
+        assign dac_pad_clk=serial;
+        assign #0.407 dac_phase_clk=serial;
+        // synthesis translate_on
         reg [4:0] lock_count;
         always @(posedge ref_clk or negedge ext_reset_n)
             if(!ext_reset_n)lock_count<=0;
@@ -28,14 +40,27 @@ module clk_rst_mgr #(
             assign gpif_clk=ref_clk;
         end
     end else begin:g_hw
-        wire feedback,feedback_buffered;
+        wire feedback,feedback_buffered,ref150_raw,ref150,primary_locked;
+        wire serial_fb,serial_fb_buf,serial_raw,phase_raw,pad_raw,serial_locked;
         MMCME4_BASE #(.CLKIN1_PERIOD(40.0),.DIVCLK_DIVIDE(1),
-            .CLKFBOUT_MULT_F(40.0),.CLKOUT0_DIVIDE_F(10.0),.CLKOUT1_DIVIDE(1000000000/GPIF_CLK_HZ),
+            .CLKFBOUT_MULT_F(48.0),.CLKOUT0_DIVIDE_F(12.0),.CLKOUT1_DIVIDE(1200000000/GPIF_CLK_HZ),.CLKOUT2_DIVIDE(8),
             .STARTUP_WAIT("FALSE")) u_mmcm(
             .CLKIN1(ref_clk),.CLKFBIN(feedback_buffered),.RST(!ext_reset_n),.PWRDWN(1'b0),
             .CLKFBOUT(feedback),.CLKFBOUTB(),.CLKOUT0(sys_raw),.CLKOUT0B(),
-            .CLKOUT1(gpif_raw),.CLKOUT1B(),.CLKOUT2(),.CLKOUT2B(),
-            .CLKOUT3(),.CLKOUT3B(),.CLKOUT4(),.CLKOUT5(),.CLKOUT6(),.LOCKED(clock_locked));
+            .CLKOUT1(gpif_raw),.CLKOUT1B(),.CLKOUT2(ref150_raw),.CLKOUT2B(),
+            .CLKOUT3(),.CLKOUT3B(),.CLKOUT4(),.CLKOUT5(),.CLKOUT6(),.LOCKED(primary_locked));
+        BUFG u_ref150(.I(ref150_raw),.O(ref150));
+        MMCME4_BASE #(.CLKIN1_PERIOD(6.666667),.DIVCLK_DIVIDE(5),.CLKFBOUT_MULT_F(41.0),
+            .CLKOUT0_DIVIDE_F(5.0),.CLKOUT1_DIVIDE(5),.CLKOUT1_PHASE(36.0),.CLKOUT2_DIVIDE(5)) u_serial_mmcm(
+            .CLKIN1(ref150),.CLKFBIN(serial_fb_buf),.RST(!primary_locked),.PWRDWN(1'b0),
+            .CLKFBOUT(serial_fb),.CLKOUT0(serial_raw),.CLKOUT1(phase_raw),.CLKOUT2(pad_raw),
+            .CLKFBOUTB(),.CLKOUT0B(),.CLKOUT1B(),.CLKOUT2B(),.CLKOUT3(),.CLKOUT3B(),
+            .CLKOUT4(),.CLKOUT5(),.CLKOUT6(),.LOCKED(serial_locked));
+        BUFG u_serial_fb(.I(serial_fb),.O(serial_fb_buf));
+        BUFG u_serial(.I(serial_raw),.O(dac_clk));
+        BUFG u_serial_pad(.I(pad_raw),.O(dac_pad_clk));
+        BUFG u_serial_phase(.I(phase_raw),.O(dac_phase_clk));
+        assign clock_locked=primary_locked && serial_locked;
         BUFG u_feedback(.I(feedback),.O(feedback_buffered));
         BUFG u_sys(.I(sys_raw),.O(sys_clk));
         BUFG u_gpif(.I(gpif_raw),.O(gpif_clk));

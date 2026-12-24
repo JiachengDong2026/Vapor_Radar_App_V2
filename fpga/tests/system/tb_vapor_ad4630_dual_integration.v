@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=50000000,FAST=0);
+module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=50000000,FAST=0,SERIAL=0);
     reg CLK_FPGA_25MHZ=0;
     wire [31:0] FPGA_GPIF_DQ;
     wire [12:0] FPGA_GPIF_CTL;
@@ -369,9 +369,9 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             write_reg(32'h4010,2000000,0);write_reg(32'h4004,4,0);
             read_reg(32'h4114);if(read_value!==1960784)$fatal(1,"shared ADC rate");
             for(n=0;n<2;n=n+1)begin
-                write_reg(32'h3024+n*256,22222223,0);write_reg(32'h3004+n*256,4,0);
-                write_reg(32'h201c+n*256,20000000,0);write_reg(32'h2028+n*256,884956,1);
-                read_reg(32'h202c+n*256);if(read_value!==884955)$fatal(1,"dual WMS rate");
+                write_reg(32'h3024+n*256,SERIAL?24600000:22222223,0);write_reg(32'h3004+n*256,5,0);
+                write_reg(32'h201c+n*256,20000000,0);write_reg(32'h2028+n*256,SERIAL?1000000:884956,1);
+                read_reg(32'h202c+n*256);if(read_value!==(SERIAL?1000000:884955))$fatal(1,"dual WMS rate");
             end
         end else begin
             write_reg(32'h2010,1000000,1);write_reg(32'h2110,2000000,1);
@@ -396,6 +396,8 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             for(n=0;n<2;n=n+1)begin
                 if(raw_read[n]!=raw_written[n] || raw_read[n]<19607)$fatal(1,"RAW lost samples");
                 read_reg('h5024+n*256);if(read_value!=='h40103)$fatal(1,"fast LPF profile");
+                read_reg('h3028+n*256);if(read_value<(SERIAL?10000:8800))$fatal(1,"DAC inactive %d",read_value);
+                $display("DAC_WRITES lane=%d n=%d",n,read_value);
                 read_reg('h2044+n*256);if(read_value!==0)$fatal(1,"fast DAC overrun");
             end
             $display("RAW_SAMPLE_MATCH %d/%d LPF ON",raw_read[0],raw_read[1]);

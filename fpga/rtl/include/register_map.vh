@@ -94,7 +94,7 @@
 `define REG_DAC_WRITE_COUNT         8'h28
 `define REG_DAC_SPI_ERROR_COUNT     8'h2C
 `define REG_DAC_DEVICE_ID_RAW       8'h30
-// DAC 1.5: +24=22222223 opts into DDR; +3C actual SPI, +40 max WMS request.
+// DAC 1.6: +24=24600000 enables 1M; 22222223 retains the 884956 cap; +3C actual SPI, +40 max WMS request.
 `define REG_DAC_SPI_CLK_HZ_ACT      8'h3C
 `define REG_DAC_MAX_UPDATE_HZ       8'h40
 

@@ -6,6 +6,7 @@ module wms_dac_channel #(
     parameter [31:0] WMS_BASE=`REG_BASE_WMS0,DAC_BASE=`REG_BASE_DAC0,
     parameter [15:0] WMS_ID=`SRC_WMS0,DAC_ID=16'h0012
 )(
+    input wire dac_clk,dac_phase_clk,dac_pad_clk,
     input wire sys_clk,input wire rst_sys_n,input wire enable,
     input wire [63:0] timestamp_now,input wire time_sync_valid,
     input tri0 pps_pulse,input tri0 pps_qualified,
@@ -27,6 +28,10 @@ module wms_dac_channel #(
     wire scheduled_start,scheduled_valid,sample_window,sample_first;
     wire [31:0] scheduled_cycle,scheduled_phase;
     reg applied_valid,applied_start,tx_window,tx_first;
+    reg [65:0] next_tag;
+    reg [1:0] tags;
+    wire link_initialized;
+    wire accepted=sample_valid && sample_ready;
     reg [31:0] applied_cycle,applied_phase,tx_cycle,tx_phase;
     assign scan_start=pps_mode?(operational && sample_applied && tx_window && tx_first):scheduled_start;
     assign phase_valid=pps_mode?(operational && (sample_applied?tx_window:applied_valid)):scheduled_valid;
@@ -36,17 +41,26 @@ module wms_dac_channel #(
     always @(posedge sys_clk)begin
         if(!rst_sys_n)begin
             applied_valid<=0;applied_start<=0;applied_cycle<=0;applied_phase<=0;
-            tx_window<=0;tx_first<=0;tx_cycle<=0;tx_phase<=0;
+            tags<=0;next_tag<=0;tx_window<=0;tx_first<=0;tx_cycle<=0;tx_phase<=0;
         end else begin
             applied_start<=0;
-            if(sample_valid && sample_ready)begin
-                tx_window<=sample_window;tx_first<=sample_first;
-                tx_cycle<=scheduled_cycle;tx_phase<=scheduled_phase;
+            case({accepted,sample_applied})
+                2'b10:tags<=tags+1'b1;
+                2'b01:tags<=tags-1'b1;
+                default:begin end
+            endcase
+            if(sample_applied && tags==2){tx_window,tx_first,tx_cycle,tx_phase}<=next_tag;
+            if(accepted)begin
+                if(tags==0 || (tags==1 && sample_applied))begin
+                    tx_window<=sample_window;tx_first<=sample_first;
+                    tx_cycle<=scheduled_cycle;tx_phase<=scheduled_phase;
+                end else next_tag<={sample_window,sample_first,scheduled_cycle,scheduled_phase};
             end
             if(sample_applied)begin
                 applied_valid<=tx_window;applied_start<=tx_window && tx_first;
                 applied_cycle<=tx_cycle;applied_phase<=tx_phase;
             end
+            if(!link_initialized)tags<=0;
             if(!operational)begin applied_valid<=0;applied_start<=0;end
         end
     end
@@ -67,10 +81,11 @@ module wms_dac_channel #(
         .scan_start(scheduled_start),.cycle_id(scheduled_cycle),.sine_phase(scheduled_phase),.wms_running(wms_running),
         .phase_valid(scheduled_valid),.config_changed(config_changed));
     dac_ad5791_if #(.SYS_CLK_HZ(SYS_CLK_HZ),.BASE_ADDR(DAC_BASE),.MODULE_ID(DAC_ID)) dac(
+        .dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
         .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.enable(enable),.timestamp_now(timestamp_now),.time_sync_valid(time_sync_valid),
         .stream_active(wms_running),.cfg_valid(cfg_valid),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),
         .cfg_ready(dr),.cfg_rdata(dd),.cfg_error(de),.cfg_error_code(de_code),.dac_sample(sample_data),.dac_sample_valid(sample_valid),.dac_sample_ready(sample_ready),
-        .operational(operational),.max_update_hz(max_rate),.active_update_hz(active_rate),.sample_applied(sample_applied),
+        .link_initialized(link_initialized),.operational(operational),.max_update_hz(max_rate),.active_update_hz(active_rate),.sample_applied(sample_applied),
         .dac_sclk(dac_sclk),.dac_sync_n(dac_sync_n),.dac_sdin(dac_sdin),.dac_sdo(dac_sdo),
         .dac_rst_n(dac_rst_n),.dac_clr_n(dac_clr_n),.dac_ldac_n(dac_ldac_n));
 endmodule

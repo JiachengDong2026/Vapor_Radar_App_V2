@@ -12,6 +12,12 @@ read_verilog "$root/rtl/dac/dac_ad5791_if.v"
 file copy -force "$root/rtl/wms/sine_q31.mem" "$out/sine_q31.mem"
 synth_design -top wms_dac_dual -mode out_of_context -part xcku11p-ffva1156-2-i
 create_clock -name sys_clk -period 10.000 [get_ports sys_clk]
+create_clock -name dac_clk -period 4.065 [get_ports dac_clk]
+create_clock -name dac_pad_clk -period 4.065 [get_ports dac_pad_clk]
+create_clock -name dac_phase_clk -period 4.065 -waveform {0.407 2.439} [get_ports dac_phase_clk]
+set dac_sys_clock [get_clocks sys_clk]
+set dac_serial_clock [get_clocks dac_clk]
+source "$root/constraints/system/dac_link_cdc.tcl"
 set_false_path -from [get_ports rst_sys_n]
 opt_design
 place_design

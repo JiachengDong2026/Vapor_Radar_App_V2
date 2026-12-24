@@ -11,12 +11,15 @@ module tb_cfg_commit_cancel;
     wire [19:0] clear_code;
     integer changes=0,accepted=0,stage,n,cancelled=0;
     integer before_changes,before_frames;
-    reg [31:0] data,expected_rate=0,expected_spi=16666666,expected_clear='h80000;
+    reg [31:0] data,expected_rate=0,expected_spi=16400000,expected_clear='h80000;
     always @(posedge clk)begin
         if(changed)changes=changes+1;
         if(cv && cr && cw && ca[7:0]==4 && cd[2] && !ce)accepted=accepted+1;
     end
-    wms_dac_channel dut(
+    wire dac_clk,dac_phase_clk,dac_pad_clk;
+    clk_rst_mgr #(.SIMULATION(1)) serial_clocks(.ref_clk(clk),.ext_reset_n(1'b1),
+        .sw_global_reset(1'b0),.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk));
+    wms_dac_channel dut(.dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
         .sys_clk(clk),.rst_sys_n(rst),.enable(1'b1),.timestamp_now(64'd0),.time_sync_valid(1'b1),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),
         .cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce),.cfg_error_code(ec),
@@ -73,8 +76,8 @@ module tb_cfg_commit_cancel;
     initial begin
         repeat(5)@(negedge clk);rst=1;wait_dac;
         // Cancel during every arithmetic state and after ready rises, before ACK.
-        for(n=1;n<=6;n=n+1)begin
-            stage=n==6?7:n;
+        for(n=1;n<=8;n=n+1)begin
+            stage=n;
             transfer(1,'h3024,5000000);transfer(1,'h3014,'h10000+n);
             before_frames=frames;
             cancel_commit(1,stage);
@@ -86,7 +89,7 @@ module tb_cfg_commit_cancel;
                 $fatal(1,"DAC_CANCEL_CHANGED_ACTIVE");
             transfer(1,'h3024,10000000);transfer(1,'h3014,'h20000+n);
             transfer(1,'h3004,4);wait_dac;
-            expected_spi=10000000;expected_clear='h20000+n;
+            expected_spi=9840000;expected_clear='h20000+n;
             transfer(0,'h303c,0);
             if(data!=expected_spi || clear_code!=expected_clear || frames!=before_frames+4)
                 $fatal(1,"DAC_RECOMMIT_STALE_SNAPSHOT");
@@ -107,7 +110,7 @@ module tb_cfg_commit_cancel;
             if(data!=expected_rate || changes!=before_changes+1 || dut.wms.a_offset!='h20000+n)
                 $fatal(1,"WMS_RECOMMIT_STALE_SNAPSHOT");
         end
-        if(cancelled!=14 || accepted!=14)$fatal(1,"COMMIT_COUNTS");
+        if(cancelled!=16 || accepted!=16)$fatal(1,"COMMIT_COUNTS");
         $display("TEST_PASS tb_cfg_commit_cancel cancelled=%0d recommitted=%0d DAC wire-model reinit and WMS active snapshots",cancelled,accepted);
         $finish;
     end

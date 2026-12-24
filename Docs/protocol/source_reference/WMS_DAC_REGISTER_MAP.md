@@ -1,5 +1,8 @@
 # Register map
 
+> **2026-12-24 — DAC 1.6 candidate (SYS100).** DAC0/1 IDs `0x00120106` / `0x00130106`. See [serial clock and qualification notes](../../INTEGRATION_REVISION_20261224_SERIAL.md). The 1.5 and 1.4 descriptions below apply to those releases. Use the active module IDs and readbacks before choosing rates.
+
+
 > 2026-11-16: WMS adds optional PPS single-scan mode, default disabled. Full host sequences, time semantics and errors: [PPS WMS DLIA handoff](../PPS_WMS_DLIA_HOST_HANDOFF_20261116.md). Existing waveform/DAC offsets and IDs remain unchanged.
 
 Frozen public offsets and widths come directly from the read-only public `register_map.vh`; none are changed. All values are 32 bits. WMS0/1 base=0x2000/0x2100; DAC0/1 base=0x3000/0x3100.

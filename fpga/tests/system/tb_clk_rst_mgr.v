@@ -2,7 +2,7 @@
 module tb_clk_rst_mgr;
     reg refclk=0;always #5 refclk=~refclk;
     reg reset=0,sw=0;wire sys,gpif,rs,rg,locked,persistent;integer n;
-    clk_rst_mgr #(.SIMULATION(1))dut(refclk,reset,sw,sys,gpif,rs,rg,locked,persistent);
+    clk_rst_mgr #(.SIMULATION(1))dut(refclk,reset,sw,sys,gpif,rs,rg,locked,persistent,,,);
     initial begin
         #17;reset=1;
         wait(locked);#1;if(rs||rg)$fatal(1,"reset released at lock");
