@@ -35,14 +35,6 @@ RTL 使用 Verilog-2001，保持 4 空格缩进和小写下划线模块名，文
 
 用户要求（2026-11-17）：每次交付新的下位机BIT，必须同步更新桌面一键烧录入口所用版本。使用`fpga/scripts/desktop_programmer/publish.py`，将已通过整机时序、路由及CDC复核的BIT和资格JSON发布到`D:/Project/FPGA_Programmer`，桌面入口为`FPGA_Program.cmd`。发布前核对BIT哈希，发布后执行`program.py --check`；未签核或失败构建不得覆盖当前版本。保留历史版本、previous.json及每次烧录日志。默认只加载SRAM，不写Flash；发布或烧录不包含激光/波形启用授权。详见`Docs/integration/DESKTOP_PROGRAMMER.md`。
 
-## 实板测试与配置接口优先级
-
-实板测试和烧录优先使用已验证、能完成同一目标的 USB 路径，避免不必要的 JTAG 操作。先核对板卡身份、设备占用、采集和输出状态；烧录前另核对签核记录、镜像 SHA-256 和恢复路径。设备被占用或身份不符时停止，不抢占连接或强制复位。
-
-- 状态读取、寄存器观测和采集验证优先经 FX3 USB（`04B4:00F1`，核对 `GP01`）。先读运行版本；仅做测试时不重复烧录。记录丢弃增量时同步读取 `0x1400` 的管理事件丢弃与生产端合计，区分接收前积压、空闲和带载区间；采集记录同时保存原始 ADC 与 H1/H2。
-- 默认只加载 SRAM。当前 FX3 不支持直接加载 SRAM BIT，使用桌面 `FPGA_Program.cmd`（实际调用 `D:/Project/FPGA_Programmer/program.py`）走 3 MHz JTAG。加载后核验 DONE/EOS 和配置错误，再经 USB 确认版本与状态，保留日志和计数起止值。
-- 仅在明确要求固化 U2 启动 Flash 时，满足维护版、备份、恢复及校验条件后优先按 [U2 USB 更新流程](Docs/protocol/U2_USB_UPDATE.md) 操作；下节的 3 MHz JTAG 擦写用于 USB 不适用或恢复的场景。不得用写 Flash 替代 SRAM 调试。
-
 ## 启动 Flash 更新
 
 明确要求固化到启动 Flash 时，本板的 U2（MT25QU256，32 MiB）默认复用同板备份并写入压缩的 SPIx4 启动镜像。桌面一键入口仍用于 SRAM 调试。
@@ -54,3 +46,14 @@ RTL 使用 Verilog-2001，保持 4 空格缩进和小写下划线模块名，文
 5. 首次使用压缩镜像或变更启动方式时，记录实际耗时，并验证从 Flash 自主启动和主电源断电冷启动，读回 DONE/EOS 与启动状态。
 
 [备份复用、压缩导出及回滚预演记录](https://github.com/JiachengDong2026/Vapor_Radar_App_V2/blob/928ba09a4fe019607679f7689d51c309653623c0/Docs/protocol/DAB6_FLASH_UPDATE_TIMING_20261129.md)
+
+## Automatic Commit and Push
+
+只要完成任何代码、RTL、脚本、测试或文档改动，默认执行以下收尾流程：
+
+1. 只提交本次改动相关的文件，保留用户已有的无关修改、未跟踪文件和实验产物。
+2. 提交前运行本任务适用的静态检查、仿真或构建验证，并在提交说明中记录结果。
+3. 使用清晰的非交互式 Git 命令创建提交。
+4. 提交完成后自动推送到当前分支对应的 `origin` 远端；如果远端有新提交，先获取并以非破坏方式合并后再推送，不改写已有远端历史。
+5. 推送失败时保留本地提交，明确记录失败原因，不重复创建相同提交。
+6. 不自动烧录 FPGA、写入 Flash、操作实物设备或发布 BIT；这些操作仍需用户明确授权，并遵守本文件的 BIT 交付规则。
