@@ -9,11 +9,19 @@ module clk_rst_mgr #(
 )(
     input wire ref_clk,ext_reset_n,sw_global_reset,
     output wire sys_clk,gpif_clk,rst_sys_n,rst_gpif_n,clocks_locked,
-    output wire rst_persistent_n,output wire dac_clk,dac_phase_clk,dac_pad_clk
+    output wire adc_fast_clk,output wire rst_persistent_n,output wire dac_clk,dac_phase_clk,dac_pad_clk
 );
     wire clock_locked, sys_raw,gpif_raw;
     generate if(SIMULATION)begin:g_sim
         // synthesis translate_off
+        // 767 cycles every 7680 ns, without cumulative ps rounding.
+        reg adc_serial=0;
+        integer adc_edge;
+        initial forever begin
+            for(adc_edge=0;adc_edge<1534;adc_edge=adc_edge+1)
+                #((((adc_edge+1)*64'd7680000/1534)-(adc_edge*64'd7680000/1534))*0.001) adc_serial=!adc_serial;
+        end
+        assign adc_fast_clk=adc_serial;
         reg serial=0;
         integer edge_index;
         initial forever begin
@@ -40,15 +48,15 @@ module clk_rst_mgr #(
             assign gpif_clk=ref_clk;
         end
     end else begin:g_hw
-        wire feedback,feedback_buffered,ref150_raw,ref150,primary_locked;
+        wire feedback,feedback_buffered,ref150_raw,ref150,ref25_raw,ref25,primary_locked;
         wire serial_fb,serial_fb_buf,serial_raw,phase_raw,pad_raw,serial_locked;
         MMCME4_BASE #(.CLKIN1_PERIOD(40.0),.DIVCLK_DIVIDE(1),
-            .CLKFBOUT_MULT_F(48.0),.CLKOUT0_DIVIDE_F(12.0),.CLKOUT1_DIVIDE(1200000000/GPIF_CLK_HZ),.CLKOUT2_DIVIDE(8),
+            .CLKFBOUT_MULT_F(48.0),.CLKOUT0_DIVIDE_F(12.0),.CLKOUT1_DIVIDE(1200000000/GPIF_CLK_HZ),.CLKOUT2_DIVIDE(8),.CLKOUT3_DIVIDE(48),
             .STARTUP_WAIT("FALSE")) u_mmcm(
             .CLKIN1(ref_clk),.CLKFBIN(feedback_buffered),.RST(!ext_reset_n),.PWRDWN(1'b0),
             .CLKFBOUT(feedback),.CLKFBOUTB(),.CLKOUT0(sys_raw),.CLKOUT0B(),
             .CLKOUT1(gpif_raw),.CLKOUT1B(),.CLKOUT2(ref150_raw),.CLKOUT2B(),
-            .CLKOUT3(),.CLKOUT3B(),.CLKOUT4(),.CLKOUT5(),.CLKOUT6(),.LOCKED(primary_locked));
+            .CLKOUT3(ref25_raw),.CLKOUT3B(),.CLKOUT4(),.CLKOUT5(),.CLKOUT6(),.LOCKED(primary_locked));
         BUFG u_ref150(.I(ref150_raw),.O(ref150));
         MMCME4_BASE #(.CLKIN1_PERIOD(6.666667),.DIVCLK_DIVIDE(5),.CLKFBOUT_MULT_F(41.0),
             .CLKOUT0_DIVIDE_F(5.0),.CLKOUT1_DIVIDE(5),.CLKOUT1_PHASE(36.0),.CLKOUT2_DIVIDE(5)) u_serial_mmcm(
@@ -60,7 +68,17 @@ module clk_rst_mgr #(
         BUFG u_serial(.I(serial_raw),.O(dac_clk));
         BUFG u_serial_pad(.I(pad_raw),.O(dac_pad_clk));
         BUFG u_serial_phase(.I(phase_raw),.O(dac_phase_clk));
-        assign clock_locked=primary_locked && serial_locked;
+        // Buffered 25 MHz replica / 2 gives a 12.5 MHz PFD without driving two
+        // different CMTs directly from one input pin.
+        BUFG u_ref25(.I(ref25_raw),.O(ref25));
+        wire adc_fb,adc_fb_buf,adc_raw,adc_locked;
+        MMCME4_BASE #(.CLKIN1_PERIOD(40.0),.DIVCLK_DIVIDE(2),.CLKFBOUT_MULT_F(95.875),
+            .CLKOUT0_DIVIDE_F(12.0)) u_adc_mmcm(
+            .CLKIN1(ref25),.CLKFBIN(adc_fb_buf),.RST(!primary_locked),.PWRDWN(1'b0),
+            .CLKFBOUT(adc_fb),.CLKOUT0(adc_raw),.LOCKED(adc_locked));
+        BUFG u_adc_fb(.I(adc_fb),.O(adc_fb_buf));
+        BUFG u_adc_fast(.I(adc_raw),.O(adc_fast_clk));
+        assign clock_locked=primary_locked && serial_locked && adc_locked;
         BUFG u_feedback(.I(feedback),.O(feedback_buffered));
         BUFG u_sys(.I(sys_raw),.O(sys_clk));
         BUFG u_gpif(.I(gpif_raw),.O(gpif_clk));

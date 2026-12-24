@@ -130,9 +130,12 @@ foreach {port endpoint} $async_captures {
     set_false_path -from [get_ports $port] -to $capture
 }
 
-# One physical AD4630 BUSY synchronizer serves both channels in dual mode.
+# One BUSY synchronizer per physical capture clock.
 set ad_busy [get_pins -hier -quiet -filter {NAME =~ */busy_meta_reg/D && NAME =~ u_member1/*}]
-if {[llength $ad_busy]!=1 || ![get_property ASYNC_REG [get_cells -of_objects $ad_busy]]} {error "Expected one AD4630 BUSY synchronizer"}
+if {[llength $ad_busy]!=($adc1root eq "" ? 2 : 1)} {error "Unexpected AD4630 BUSY count"}
+foreach bp $ad_busy {
+    if {![get_property ASYNC_REG [get_cells -of_objects $bp]]} {error "Expected AD4630 BUSY synchronizer"}
+}
 set_input_delay -clock $sysclock -max 0 [get_ports ADC_AD4630_BUSY]
 set_input_delay -clock $sysclock -min 0 [get_ports ADC_AD4630_BUSY]
 set_false_path -from [get_ports ADC_AD4630_BUSY] -to $ad_busy

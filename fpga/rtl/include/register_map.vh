@@ -118,9 +118,12 @@
 // Dual AD4630 only, SYS100. 50 ticks cannot meet 500 ns with clock tolerance.
 `define ADC_DUAL_MAX_REQUEST_HZ    2000000
 `define ADC_DUAL_MIN_PERIOD        51
+// Separate 25 MHz * 95.875 / 2 / 12 timebase, never 50 SYS ticks.
+`define ADC_DUAL_LIMIT_PERIOD      50
+`define ADC_DUAL_LIMIT_RATE_HZ     1997395
 `define ADC_DUAL_FAST_RATE_HZ      1960784
-`define ADC_DUAL_AD4630_ID0        32'h0020_0101
-`define ADC_DUAL_AD4630_ID1        32'h0021_0101
+`define ADC_DUAL_AD4630_ID0        32'h0020_0102
+`define ADC_DUAL_AD4630_ID1        32'h0021_0102
 `define REG_ADC1_SHARED_CNV_TICKS  8'h30
 `define REG_ADC1_SHARED_BUSY_TICKS 8'h34
 `define REG_ADC1_AD4630_IF_MODE    8'h38

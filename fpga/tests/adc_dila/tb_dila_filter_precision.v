@@ -16,7 +16,7 @@ module dila_filter_precision_case #(
     integer n,first_count=0,second_count=0,final_count=0,score_mode=0,sat_count=0;
     integer pipeline_stage,reference_cycles=0,product_cycles=0;
     reg [31:0] rd;
-    dila_core #(.INPUT_RATE_HZ(RATE==1960784?1000000:RATE),.USE_CAPTURE_TAGS(1),.OUTPUT_FORMAT(1),.MAX_POINTS(512)) dut(
+    dila_core #(.INPUT_RATE_HZ((RATE==1960784 || RATE==1997395)?1000000:RATE),.USE_CAPTURE_TAGS(1),.OUTPUT_FORMAT(1),.MAX_POINTS(512)) dut(
         .sys_clk(clk),.rst_sys_n(rst_n),.sample_valid(sample_valid),.sample_ready(sample_ready),
         .sample_data(sample_data),.sample_flags(8'd0),.wms_scan_start(1'b0),.wms_cycle_id(32'd1),
         .wms_sine_phase(32'd0),.wms_phase_valid(1'b1),.timestamp_now(64'd0),.time_sync_valid(1'b1),
@@ -109,12 +109,13 @@ module dila_filter_precision_case #(
     end
     initial begin
         if(RATE==1000000)$readmemh("filter_1000000.hex",vectors);
+        else if(RATE==1997395)$readmemh("filter_1997395.hex",vectors);
         else if(RATE==1960784)$readmemh("filter_1960784.hex",vectors);
         else $readmemh("filter_12500000.hex",vectors);
         repeat(5)@(negedge clk);rst_n=1;
         read_reg(8'h00,rd);if(rd!=32'h00300101)$fatal(1,"Module version");
         configure(1);score_mode=1;
-        read_reg(8'h24,rd);if(rd!=(RATE==1000000?32'h00040101:RATE==1960784?32'h00040103:32'h00040102))$fatal(1,"Filter profile");
+        read_reg(8'h24,rd);if(rd!=(RATE==1000000?32'h00040101:RATE==1997395?32'h00040104:RATE==1960784?32'h00040103:32'h00040102))$fatal(1,"Filter profile");
         read_reg(8'he8,rd);if(rd!=RATE)$fatal(1,"Filter design rate");
         for(n=0;n<COUNT;n=n+1)send(n,vectors[n][31:0],vectors[n][63:32]);
         repeat(20)@(negedge clk);
@@ -167,10 +168,11 @@ module dila_filter_precision_case #(
 endmodule
 
 module tb_dila_filter_precision;
-    wire done0,done1,done2;
+    wire done0,done1,done2,done3;
     dila_filter_precision_case #(.RATE(1000000),.COUNT(18000)) p0(.done(done0));
     dila_filter_precision_case #(.RATE(12500000),.COUNT(225000)) p1(.done(done1));
     dila_filter_precision_case #(.RATE(1960784),.COUNT(35294)) p2(.done(done2));
-    initial begin wait(done0 && done1 && done2);$display("DILA_FILTER_PRECISION_PASS");$finish;end
+    dila_filter_precision_case #(.RATE(1997395),.COUNT(35953)) p3(.done(done3));
+    initial begin wait(done0 && done1 && done2 && done3);$display("DILA_FILTER_PRECISION_PASS");$finish;end
     initial begin #20000000;$fatal(1,"Filter precision watchdog");end
 endmodule

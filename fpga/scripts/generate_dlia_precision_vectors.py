@@ -58,7 +58,7 @@ class Biquad:
         return outputs, saturated
 
 summary = {}
-for rate in (1000000, 1960784, 12500000):
+for rate in (1000000, 1960784, 1997395, 12500000):
     sos = butter(4, 1000, fs=rate, output="sos")
     coefs = []
     for section in sos:

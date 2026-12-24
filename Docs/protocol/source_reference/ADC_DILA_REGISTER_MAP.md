@@ -1,4 +1,4 @@
-> 2026-12-23 双 AD4630 高速修订：ADC0 `+10` 最高请求 2000000，最短 51 SYS ticks，ADC0/1 `+14` 最高回读 1960784。仅双路共享模式适用，ADC1 `+10` 仍只读。改速、滤波及 RAW 容量见[高速修订](../../INTEGRATION_REVISION_20261223_ADC_DAC.md)。
+> 2026-12-24 双 AD4630 1.2：ADC0 `+10` 请求 1997395..2000000 时，使用独立时钟 50 拍，ADC0/1 `+14` 回读 1997395。其余仍使用至少 51 SYS 拍。仅双路共享模式适用，ADC1 `+10` 仍只读。改速、滤波及 RAW 容量见[高速修订](../../INTEGRATION_REVISION_20261223_ADC_DAC.md)。
 
 > 2026-11-16 PPS补充：WMS +4C=1选择PPS单次同步扫描，ADC页/DLIA页不新增地址。DLIA须MODE.bit0=1，ADC保持连续采样；按CNV锁存的实际DAC窗口标签筛选，窗口外数据正常丢弃。每次实际起点清SOS历史和抽取计数，正常终点封帧且不因等待态置partial，中止/错误另标。活动扫描中DLIA COMMIT返回BUSY=8，推荐停止排空后配置。自定义SOS采样率不匹配置ERROR.bit8并消费丢弃输入以完成收尾，匹配恢复前不接受新PPS。完整启动、停机和数据关联见[PPS对接规范](../PPS_WMS_DLIA_HOST_HANDOFF_20261116.md)。
 
@@ -52,7 +52,7 @@ The PHY initializes at power-up even when acquisition enable is zero. ADC0 reset
 |18|RW shadow|2f phase correction, U32 turn|
 |1C|RW shadow|Requested output Hz;1..input_rate/8, default10000|
 |20|RW shadow|MODE bit0 WMS reference (else independent), bit1 magnitude enable, bit2 LPF bypass. Bits31:3 rejected. Formats0/2 require bit1=1. Default3.|
-|24|RO|Built-in profile00040101 (1M) or 00040102 (12.5M) or 00040103 (1960784 Hz); custom SOS profile80000000 OR order|
+|24|RO|Built-in profile00040101 (1M) or 00040102 (12.5M) or 00040103 (1960784 Hz) or 00040104 (1997395 Hz); custom SOS profile80000000 OR order|
 |28|RO|Numeric descriptor20112E10: sample32, LUTQ1.17, coeff46 fractional, state16 fractional|
 |2C|W1C|Input saturation count|
 |30|W1C|Mixer saturation count|

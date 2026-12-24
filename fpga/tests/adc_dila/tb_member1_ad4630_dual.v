@@ -96,7 +96,10 @@ module tb_member1_ad4630_dual #(parameter FAST=0);
     wire [15:0] cfg_error_code;
     always #5 sys_clk=~sys_clk;
     always @(posedge sys_clk)if(rst_sys_n)timestamp_now<=timestamp_now+1'b1;
+    wire fast_clk;
+    clk_rst_mgr #(.SIMULATION(1)) clocks(.ref_clk(sys_clk),.ext_reset_n(1'b1),.sw_global_reset(1'b0),.adc_fast_clk(fast_clk));
     member1_adc_dila #(.SIMULATION(1),.DUAL_AD4630(1)) dut(
+        .adc_fast_clk(fast_clk),
         .sys_clk(sys_clk),
         .rst_sys_n(rst_sys_n),
         .timestamp_now(timestamp_now),
@@ -269,14 +272,14 @@ module tb_member1_ad4630_dual #(parameter FAST=0);
         wait(dut.g_dual.u_adc_dual.initialized);
         if(FAST)begin
             repeat(180)@(negedge sys_clk);
-            check_reg('h5024,'h00040103);check_reg('h5124,'h00040103);
-            check_reg('h50e8,1960784);check_reg('h51e8,1960784);
+            check_reg('h5024,'h00040104);check_reg('h5124,'h00040104);
+            check_reg('h50e8,1997395);check_reg('h51e8,1997395);
             check_reg('h500c,0);check_reg('h510c,0);
-            if(!dut.u_dila0.fast_profile || !dut.u_dila1.fast_profile || dut.u_dila0.decimation!=20 ||
-               dut.u_dila1.decimation!=20 || dut.u_dila0.rate_actual!=98039 || dut.u_dila1.rate_actual!=98039)
+            if(!dut.u_dila0.limit_profile || !dut.u_dila1.limit_profile || dut.u_dila0.decimation!=20 ||
+               dut.u_dila1.decimation!=20 || dut.u_dila0.rate_actual!=99869 || dut.u_dila1.rate_actual!=99869)
                 $fatal(1,"FAST_DLIA_PROFILE");
         end
-        if(raw0_sample_rate_hz!=(FAST?1960784:1000000) || raw1_sample_rate_hz!=raw0_sample_rate_hz)$fatal(1,"sample rate export");
+        if(raw0_sample_rate_hz!=(FAST?1997395:1000000) || raw1_sample_rate_hz!=raw0_sample_rate_hz)$fatal(1,"sample rate export");
         write_reg(32'h4004,1);write_reg(32'h4104,1);write_reg(32'h5004,1);write_reg(32'h5104,1);
         // Check the first conversions before the pin model deliberately clips at index 2.
         start_cycle(1);repeat(FAST?100:150)@(negedge sys_clk);

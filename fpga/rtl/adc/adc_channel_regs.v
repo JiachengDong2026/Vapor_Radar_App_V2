@@ -160,7 +160,11 @@ module adc_channel_regs #(
                 div_start<=1;div_state<=2;
             end
             if(div_done && div_state==2)begin
-                rate_next<=div_result;div_state<=3;
+                // The separate PHY alone may select 50, and only on a stopped commit.
+                if(SHARED_AD4630 && CHANNEL==0 && requested_commit>=`ADC_DUAL_LIMIT_RATE_HZ)begin
+                    period_next<=`ADC_DUAL_LIMIT_PERIOD;rate_next<=`ADC_DUAL_LIMIT_RATE_HZ;
+                end else rate_next<=div_result;
+                div_state<=3;
             end
             if(pending && div_state==3 && (scan_start || !enable))begin
                 period_ticks<=period_next;rate_actual<=rate_next;

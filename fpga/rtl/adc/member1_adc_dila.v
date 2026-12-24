@@ -3,7 +3,7 @@ module member1_adc_dila #(
     parameter integer SIMULATION = 0,
     parameter integer DUAL_AD4630 = 0
 )(
-    input wire        sys_clk,
+    input wire        sys_clk,adc_fast_clk,
     input wire        rst_sys_n,
     input wire [63:0] timestamp_now,
     input wire        time_sync_valid,
@@ -190,6 +190,7 @@ module member1_adc_dila #(
         .output_queue_level(frame1_level),.datapath_idle(core1_idle));
     generate if(DUAL_AD4630)begin:g_dual
         adc_ad4630_dual_if #(.SYS_CLK_HZ(SYS_CLK_HZ),.SIMULATION(SIMULATION)) u_adc_dual(
+            .adc_fast_clk(adc_fast_clk),
             .pps_mode(pps_mode),.capture_start_event(capture_start_event),
             .pps_capture_ready0(capture_trigger_ready[0]),.pps_capture_ready1(capture_trigger_ready[1]),
             .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),

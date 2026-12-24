@@ -1,9 +1,9 @@
-"""Check the original approved inventory plus the exact DAC 1.6 additions.
+"""Check the original approved inventory plus the exact DAC 1.6 and ADC 1.2 additions.
 
 Run review_cdc.py with the approved baseline first. Pass this script its
 comparison JSON and the same routed report. No replaced/removed endpoints
 or unrelated additions are allowed. Then run review_dac_netlist.tcl on the
-same checkpoint, in addition to review_cdc_netlist.tcl.
+same checkpoint, along with review_cdc_netlist.tcl and review_adc_netlist.tcl.
 """
 from pathlib import Path
 import argparse
@@ -51,6 +51,27 @@ for channel in range(2):
     row(3, 'posted_reg', 'link/req_reg[0]', 3)
     for sig in ('taken', 'finished'):
         row(3, 'link/' + sig + '_reg', sig + '_sys_reg[0]', 2, True)
+
+# Each input delay is referenced to both clocks. Only the *other* engine's
+# reference is ignored. The pad checker must independently cover both engines.
+adc = 'u_member1/g_dual.u_adc_dual/'
+sys_clock, fast_clock = 'sys_raw', 'g_hw.adc_raw'
+
+
+def adc_io(rule, source, destination, depth=0, back=False):
+    a, b = (fast_clock, sys_clock) if back else (sys_clock, fast_clock)
+    expected.append((f'CDC-{rule}', 'Warning' if rule == 15 else 'Info', a, b,
+                     'User Ignored', depth, 'False Path', source, adc + destination))
+
+
+adc_io(9, adc+'u_fast/fast_reset_n_reg/C', 'u_fast/release_pipe_reg[0]/CLR', 3)
+adc_io(3, 'ADC_AD4630_BUSY', 'u_fast/busy_meta_reg/D', 2)
+for lane in range(8):
+    source = f'ADC_AD4630_SDO[{lane}]'
+    suffix = f'{lane//4}_reg[{3-lane%4}]/D'
+    adc_io(15, source, 'u_fast/fast_shift'+suffix)
+    adc_io(15, source, 'shift_word'+suffix, back=True)
+adc_io(15, 'ADC_AD4630_SDO[0]', 'u_spi/read_data_reg[0]/D', back=True)
 
 actual = collections.Counter(map(key, rows))
 wanted = collections.Counter(expected)

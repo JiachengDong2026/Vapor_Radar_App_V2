@@ -9,18 +9,24 @@ module tb_adc_measurement_start;
     wire [7:0] sdo;
     wire [31:0] conversions;
     integer starts=0,expected=0;
-    reg pending_event=0;
+    reg pending_event=0,fast_mode=0;
+    realtime latest_cnv;
+    always @(posedge cnv)latest_cnv=$realtime;
     always #5 clk=~clk;
     always @(posedge clk)begin
         tick<=tick+1'b1;
         pending_event=start_event;
         #1;
         if(pending_event)begin
-            if(!cnv || !window0 || !window1 || mode!=3)$fatal(1,"ADC marker not on common first CNV");
+            if(fast_mode && ($realtime-latest_cnv<20.999 || $realtime-latest_cnv>31.001))$fatal(1,"ADC marker latency");
+            if((!fast_mode && !cnv) || !window0 || !window1 || mode!=3)$fatal(1,"ADC marker not on common first CNV");
             starts=starts+1;
         end
     end
+    wire fast_clk;
+    clk_rst_mgr #(.SIMULATION(1)) clocks(.ref_clk(clk),.ext_reset_n(1'b1),.sw_global_reset(1'b0),.adc_fast_clk(fast_clk));
     adc_ad4630_dual_if #(.SIMULATION(1),.FIFO_DEPTH(16)) dut(
+        .adc_fast_clk(fast_clk),
         .sys_clk(clk),.rst_sys_n(rst_n),.pps_mode(mode),.capture_start_event(start_event),
         .wms0_scan_start(scan0),.wms0_cycle_id(cycle0),.wms0_sine_phase(32'd0),.wms0_phase_valid(window0),
         .wms1_scan_start(scan1),.wms1_cycle_id(cycle1),.wms1_sine_phase(32'd0),.wms1_phase_valid(window1),
@@ -80,6 +86,13 @@ module tb_adc_measurement_start;
         window_both(3,3);check_count(4);
         @(negedge clk);mode=0;window0=0;window1=0;
         write_reg('h4104,1);window_both(4,4);check_count(4);
+        write_reg('h4004,0);write_reg('h4104,0);repeat(110)@(negedge clk);
+        write_reg('h4010,1997395);write_reg('h4004,4);repeat(120)@(negedge clk);
+        fast_mode=1;mode=3;window0=0;window1=0;
+        write_reg('h4004,1);write_reg('h4104,1);check_count(4);
+        window_both(5,5);check_count(5);check_count(5);
+        window_both(6,6);check_count(6);
+        write_reg('h4104,0);window_both(7,7);check_count(6);
         @(negedge clk);rst_n=0;
         #1;if(start_event)$fatal(1,"ADC event survived reset");
         $display("ADC_MEASUREMENT_START_PASS common_CNV_no_background_no_continuous_no_misaligned_no_disabled_peer_cycle_wrap_reset");$finish;

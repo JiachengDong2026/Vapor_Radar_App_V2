@@ -1,10 +1,11 @@
 `timescale 1ns/1ps
+`include "register_map.vh"
 module adc_ad4630_dual_if #(
     parameter integer SYS_CLK_HZ=100000000,
     parameter integer SIMULATION=0,
     parameter integer FIFO_DEPTH=256
 )(
-    input wire sys_clk, input wire rst_sys_n,
+    input wire sys_clk,adc_fast_clk, input wire rst_sys_n,
     input wire wms0_scan_start, input wire [31:0] wms0_cycle_id,
     input wire [31:0] wms0_sine_phase, input wire wms0_phase_valid,
     input wire wms1_scan_start, input wire [31:0] wms1_cycle_id,
@@ -24,7 +25,7 @@ module adc_ad4630_dual_if #(
     output wire [31:0] capture_fifo_level1, output wire capture_idle1,
     output wire [31:0] expected_per_cycle0, output wire [31:0] expected_per_cycle1,
     input wire [7:0] adc_sdo, input wire adc_busy,
-    output wire adc_sdi, output reg adc_rst_n, output reg adc_cnv,
+    output wire adc_sdi, output reg adc_rst_n, output wire adc_cnv,
     output wire adc_cs_n, output wire adc_sck,
     output wire [7:0] cfg_error_code,
     input tri0 [1:0] pps_mode,
@@ -43,7 +44,7 @@ module adc_ad4630_dual_if #(
     reg [31:0] tag_cycle0, tag_cycle1;
     reg [23:0] shift_word0, shift_word1;
     reg [2:0] nibble_count;
-    reg cap_cs,cap_sck;
+    reg cap_cs,cap_sck,sys_cnv;
     reg busy_seen;
     reg in_flight0, in_flight1;
     (* ASYNC_REG="TRUE" *) reg busy_meta,busy_sync;
@@ -66,22 +67,49 @@ module adc_ad4630_dual_if #(
     wire cancel1=clear_fifo1 || (control_write && cfg_addr==32'h4104 && !cfg_wdata[0]);
     wire accept0=enable0 && !cancel0;
     wire accept1=enable1 && !cancel1;
+    wire limit_mode=period_ticks==`ADC_DUAL_LIMIT_PERIOD;
+    wire fast_cnv,fast_cs,fast_sck,fast_draining,fast_launch,fast_valid,fast_failed;
+    wire [47:0] fast_words;
+    wire fast_run=initialized && limit_mode && (accept0 || accept1) && !timing_pending0;
+    adc_ad4630_fast u_fast(.sys_clk(sys_clk),.adc_fast_clk(adc_fast_clk),.rst_sys_n(rst_sys_n),
+        .run(fast_run),.cnv_ticks(cnv_ticks[4:0]),.busy_timeout(busy_timeout[19:0]),
+        .adc_sdo(adc_sdo),.adc_busy(adc_busy),.cnv(fast_cnv),.cs_n(fast_cs),.sck(fast_sck),
+        .draining(fast_draining),.launch(fast_launch),.valid(fast_valid),.failed(fast_failed),.words(fast_words));
+    wire phy_busy=state!=6 || fast_draining;
     wire push0=sample_pulse && in_flight0 && accept0;
     wire push1=sample_pulse && in_flight1 && accept1;
-    assign capture_idle0=!enable0 && !in_flight0 && !push0 && fifo_level0==0;
-    assign capture_idle1=!enable1 && !in_flight1 && !push1 && fifo_level1==0;
+    assign capture_idle0=!enable0 && (!fast_draining || enable1) && !in_flight0 && !push0 && fifo_level0==0;
+    assign capture_idle1=!enable1 && (!fast_draining || enable0) && !in_flight1 && !push1 && fifo_level1==0;
     assign pps_capture_ready0=initialized && enable0 && !timing_pending0 && !cancel0;
     assign pps_capture_ready1=initialized && enable1 && !timing_pending0 && !cancel1;
     wire local_rst_n=rst_sys_n && !soft_reset0;
     reg [1:0] have_window_sample;
     reg [31:0] sampled_cycle0,sampled_cycle1;
-    wire [31:0] cnv_cycle0=wms0_scan_start?wms0_cycle_id:tag_cycle0;
-    wire [31:0] cnv_cycle1=wms1_scan_start?wms1_cycle_id:tag_cycle1;
-    wire cnv_launch=initialized && state==6 && (accept0 || accept1) &&
+    // The launch toggle reaches the consumer two SYS edges after its first
+    // capture. Select the complete SYS snapshot immediately preceding that
+    // first edge. No phase, timestamp or window bus crosses into the PHY.
+    wire [193:0] tag0={time_sync_valid,wms0_phase_valid,wms0_scan_start?timestamp_now:cycle_tick0,
+        timestamp_now,wms0_sine_phase,wms0_scan_start?wms0_cycle_id:tag_cycle0};
+    wire [193:0] tag1={time_sync_valid,wms1_phase_valid,wms1_scan_start?timestamp_now:cycle_tick1,
+        timestamp_now,wms1_sine_phase,wms1_scan_start?wms1_cycle_id:tag_cycle1};
+    reg [193:0] history0[0:2],history1[0:2];
+    reg [2:0] accepted0,accepted1;
+    always @(posedge sys_clk)begin
+        history0[0]<=tag0;history0[1]<=history0[0];history0[2]<=history0[1];
+        history1[0]<=tag1;history1[1]<=history1[0];history1[2]<=history1[1];
+        accepted0<={accepted0[1:0],accept0};accepted1<={accepted1[1:0],accept1};
+    end
+    wire [193:0] launch_tag0=limit_mode?history0[2]:tag0;
+    wire [193:0] launch_tag1=limit_mode?history1[2]:tag1;
+    wire [31:0] cnv_cycle0=launch_tag0[31:0],cnv_cycle1=launch_tag1[31:0];
+    wire launch0=accept0 && (!limit_mode || &accepted0);
+    wire launch1=accept1 && (!limit_mode || &accepted1);
+    wire sys_launch=initialized && !limit_mode && state==6 && (accept0 || accept1) &&
         !timing_pending0 && period_count==0 && quiet_count==0;
-    wire first_window_sample0=pps_mode[0] && accept0 && wms0_phase_valid &&
+    wire cnv_launch=sys_launch || fast_launch;
+    wire first_window_sample0=pps_mode[0] && launch0 && launch_tag0[192] &&
         (!have_window_sample[0] || sampled_cycle0!=cnv_cycle0);
-    wire first_window_sample1=pps_mode[1] && accept1 && wms1_phase_valid &&
+    wire first_window_sample1=pps_mode[1] && launch1 && launch_tag1[192] &&
         (!have_window_sample[1] || sampled_cycle1!=cnv_cycle1);
     // One shared test point represents both channels only when their first
     // in-window conversions are the SAME physical CNV. Misaligned/one-sided
@@ -119,14 +147,15 @@ module adc_ad4630_dual_if #(
         .clk(sys_clk),.rst_n(local_rst_n),.start(spi_start),.tx_word(spi_word),
         .read_enable(init_index==2),.sdi(adc_sdo[0]),.cs_n(spi_cs),.sck(spi_sck),
         .sdo(adc_sdi),.sdo_enable(spi_oe),.busy(spi_busy),.done(spi_done),.read_data(spi_read));
-    assign adc_cs_n=initialized?cap_cs:spi_cs;
-    assign adc_sck=initialized?cap_sck:spi_sck;
+    assign adc_cnv=sys_cnv | fast_cnv;
+    assign adc_cs_n=(initialized?cap_cs:spi_cs) & fast_cs;
+    assign adc_sck=(initialized?cap_sck:spi_sck) | fast_sck;
     adc_channel_regs #(.CHANNEL(0),.SYS_CLK_HZ(SYS_CLK_HZ),.DEFAULT_RATE(1000000),
         .SHARED_AD4630(1),.BASE_ADDR(32'h4000)) u_regs0(
         .clk(sys_clk),.rst_n(rst_sys_n),.scan_start(wms0_scan_start),
         .cfg_valid(cfg_valid),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),
         .cfg_ready(ready_bus[0]),.cfg_rdata(rdata0),.cfg_error(error_bus[0]),.cfg_error_code(cfg_error_code[3:0]),
-        .initialized(initialized),.phy_busy(state!=6),.capture_pulse(push0),
+        .initialized(initialized),.phy_busy(phy_busy),.capture_pulse(push0),
         .overflow_pulse(push0 && !fifo_ready0),.timeout_pulse(timeout_pulse && in_flight0),
         .align_pulse(state==4 && spi_done && init_index==2 && spi_read!=8'h80),
         .external_drop_increment(external_drop_increment0),.fifo_level(fifo_level0),.sync_count(32'd0),
@@ -148,7 +177,7 @@ module adc_ad4630_dual_if #(
         .clk(sys_clk),.rst_n(rst_sys_n),.scan_start(wms1_scan_start),
         .cfg_valid(cfg_valid),.cfg_write(cfg_write),.cfg_addr(cfg_addr),.cfg_wdata(cfg_wdata),.cfg_wstrb(cfg_wstrb),
         .cfg_ready(ready_bus[1]),.cfg_rdata(rdata1),.cfg_error(error_bus[1]),.cfg_error_code(cfg_error_code[7:4]),
-        .initialized(initialized),.phy_busy(state!=6),.capture_pulse(push1),
+        .initialized(initialized),.phy_busy(phy_busy),.capture_pulse(push1),
         .overflow_pulse(push1 && !fifo_ready1),.timeout_pulse(timeout_pulse && in_flight1),
         .align_pulse(state==4 && spi_done && init_index==2 && spi_read!=8'h80),
         .external_drop_increment(external_drop_increment1),.fifo_level(fifo_level1),.sync_count(32'd0),
@@ -177,14 +206,14 @@ module adc_ad4630_dual_if #(
     end
     always @(posedge sys_clk or negedge rst_sys_n)begin
         if(!rst_sys_n)begin
-            state<=0;timer<=0;adc_rst_n<=1;adc_cnv<=0;initialized<=0;
+            state<=0;timer<=0;adc_rst_n<=1;sys_cnv<=0;initialized<=0;
             timeout_pulse<=0;sample_pulse<=0;period_count<=0;conversion_age<=0;
             quiet_count<=2;
             cap_cs<=1;cap_sck<=0;busy_seen<=0;spi_start<=0;init_index<=0;
             sample_word0<=0;sample_word1<=0;shift_word0<=0;shift_word1<=0;nibble_count<=0;
             capture_tag0<=0;capture_tag1<=0;in_flight0<=0;in_flight1<=0;
         end else if(soft_reset0)begin
-            state<=0;timer<=0;adc_rst_n<=1;adc_cnv<=0;initialized<=0;
+            state<=0;timer<=0;adc_rst_n<=1;sys_cnv<=0;initialized<=0;
             timeout_pulse<=0;sample_pulse<=0;period_count<=0;cap_cs<=1;cap_sck<=0;
             quiet_count<=2;
             spi_start<=0;init_index<=0;in_flight0<=0;in_flight1<=0;
@@ -199,7 +228,7 @@ module adc_ad4630_dual_if #(
             end else period_count<=0;
             // Keep the ADC digital interface quiet before the next CNV even
             // after a late BUSY response or an exhausted sample-period timer.
-            if(!adc_cs_n || adc_sck)quiet_count<=2;
+            if(!(initialized?cap_cs:spi_cs) || (initialized?cap_sck:spi_sck))quiet_count<=2;
             else if(quiet_count!=0)quiet_count<=quiet_count-1'b1;
             case(state)
                 0:if(timer==BOOT_TICKS-1)begin timer<=0;adc_rst_n<=0;state<=1;end else timer<=timer+1'b1;
@@ -212,23 +241,28 @@ module adc_ad4630_dual_if #(
                     else begin init_index<=init_index+1'b1;timer<=0;state<=5;end
                 end
                 5:if(timer==10)state<=3;else timer<=timer+1'b1;
-                6:if((accept0 || accept1) && !timing_pending0 && period_count==0 && quiet_count==0)begin
-                    adc_cnv<=1;conversion_age<=0;busy_seen<=0;state<=7;
-                    period_count<=period_ticks-1'b1;
-                    in_flight0<=accept0;in_flight1<=accept1;
-                    capture_tag0<={time_sync_valid,wms0_phase_valid,wms0_scan_start?timestamp_now:cycle_tick0,
-                        timestamp_now,wms0_sine_phase,wms0_scan_start?wms0_cycle_id:tag_cycle0};
-                    capture_tag1<={time_sync_valid,wms1_phase_valid,wms1_scan_start?timestamp_now:cycle_tick1,
-                        timestamp_now,wms1_sine_phase,wms1_scan_start?wms1_cycle_id:tag_cycle1};
+                6:begin
+                    if(sys_launch)begin
+                        sys_cnv<=1;conversion_age<=0;busy_seen<=0;state<=7;
+                        period_count<=period_ticks-1'b1;
+                    end
+                    if(cnv_launch)begin
+                        in_flight0<=launch0;in_flight1<=launch1;
+                        capture_tag0<=launch_tag0;capture_tag1<=launch_tag1;
+                    end
+                    if(fast_valid)begin
+                        sample_word0<=fast_words[23:0];sample_word1<=fast_words[47:24];sample_pulse<=1;
+                    end
+                    if(fast_failed)timeout_pulse<=1;
                 end
                 7:begin
                     conversion_age<=conversion_age+1'b1;
-                    if(conversion_age+1>=cnv_ticks)adc_cnv<=0;
+                    if(conversion_age+1>=cnv_ticks)sys_cnv<=0;
                     if(busy_sync)busy_seen<=1;
                     if(busy_seen && !busy_sync && conversion_age>=30)begin
                         cap_cs<=0;timer<=0;nibble_count<=0;shift_word0<=0;shift_word1<=0;state<=8;
                     end else if(conversion_age>=busy_timeout)begin
-                        timeout_pulse<=1;adc_cnv<=0;state<=6;
+                        timeout_pulse<=1;sys_cnv<=0;state<=6;
                     end
                 end
                 // CS to first rise: 20 ns. Sample on the SYS edge launching

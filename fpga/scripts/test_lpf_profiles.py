@@ -7,7 +7,7 @@ from generate_lpf_coefficients import CUTOFFS, coefficients, generate
 
 class FilterProfiles(unittest.TestCase):
     def test_quantized_response(self):
-        for rate in (1000000, 1960784, 12500000):
+        for rate in (1000000, 1960784, 1997395, 12500000):
             for cutoff in CUTOFFS:
                 response = 1+0j
                 for section in (0, 1):

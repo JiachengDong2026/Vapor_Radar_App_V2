@@ -288,7 +288,9 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     wire [31:0] raw1_drop_count,raw1_cycle_drops,raw1_frames,raw1_level,raw1_fifo_level,dila1_fifo_level;
     wire dila1_idle;
 
+    wire adc_fast_clk;
     clk_rst_mgr #(.SIMULATION(SIMULATION),.GPIF_CLK_HZ(GPIF_CLK_HZ)) u_clock(
+        .adc_fast_clk(adc_fast_clk),
         .dac_clk(dac_clk),.dac_phase_clk(dac_phase_clk),.dac_pad_clk(dac_pad_clk),
         .ref_clk(CLK_FPGA_25MHZ),
         .ext_reset_n(&power_count),
@@ -412,6 +414,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .dac_ldac_n(dac_ldac_n)
     );
     member1_adc_dila #(.SIMULATION(SIMULATION),.DUAL_AD4630(DUAL_AD4630)) u_member1(
+        .adc_fast_clk(adc_fast_clk),
         .adc_start(ADC_START),.dlia1_start(DLIA1_START),.dlia2_start(DLIA2_START),
         .disciplined(disciplined),.pps_mode(pps_mode),.scan_aborted(scan_aborted),.pps_trigger_ready(pps_trigger_ready),.pps_scan_drained(pps_scan_drained),
         .sys_clk(sys_clk),
