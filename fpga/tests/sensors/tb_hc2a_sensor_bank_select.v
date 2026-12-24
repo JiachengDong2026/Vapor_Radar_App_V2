@@ -24,7 +24,7 @@ module tb_hc2a_sensor_bank_select;
         .cfg_ready(cfg_ready),.cfg_error(cfg_error),.cfg_rdata(cfg_rdata),.cfg_error_code(cfg_error_code),
         .ptb_rxd(1'b1),.ptb_txd(ptb_txd),.rs485_rxd(1'b1),.rs485_txd(rs485_txd),.rs485_de(rs485_de),
         .epsilon_rxd(1'b1),.epsilon_txd(epsilon_txd),.epsilon_correction_txd(epsilon_correction_txd),
-        .hc2a_rxd(1'b1),.hc2a_txd(hc2a_txd),.sdfm300_rxd(1'b1),.sdfm300_txd(sdfm300_txd),.scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),
+        .hc2a_rxd(1'b1),.hc2a_txd(hc2a_txd),.range_kick(1'b0),.range_stop(1'b0),.sdfm300_rxd(1'b1),.sdfm300_txd(sdfm300_txd),.scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),
         .scl_drive_low(scl_drive_low),.sda_drive_low(sda_drive_low),.gnss_time_tag(gnss_time_tag),.gnss_time_tag_valid(gnss_time_tag_valid),
         .m_valid(m_valid),.m_ready(7'h7f),.m_data(m_data),.m_keep(m_keep),.m_sof(m_sof),.m_last(m_last),
         .m_source_id(m_source_id),.m_msg_id(m_msg_id),.m_timestamp(m_timestamp),.m_cycle_id(m_cycle),.m_flags(m_flags),

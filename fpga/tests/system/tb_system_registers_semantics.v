@@ -1,14 +1,15 @@
 `timescale 1ns/1ps
 module tb_system_registers_semantics;
     reg clk=0;always #5 clk=~clk;
-    reg rst=0,locked=1,link=1,wd=0,v=0,w=0;
+    reg rst=0,locked=1,link=0,fx3_n=0,rx_fire=0,wd=0,v=0,w=0;
     reg [31:0] protocol_errors=0,crc_errors=0;
     wire stream_en,usb_en,clock_reset,stream_reset,stream_clear,usb_clear;
     reg [31:0] a=0,d=0,es=0,irq=0,drops=17;reg [3:0] strb=15;
     reg [63:0] ts=64'h12345678ffffffff;
     wire r,e,en,reset,kick,mode,fxreset;wire [31:0] rd,wdms,rm,burst,water,fxms,err,irqs,reason,faults;
     wire [63:0] sm,raw;
-    system_registers #(.CAPABILITIES0(32'h5a5a)) dut(.sys_clk(clk),.rst_sys_n(rst),.timestamp_now(ts),.clock_locked(locked),.link_ready(link),
+    system_registers #(.SYS_CLK_HZ(16),.CAPABILITIES0(32'h5a5a)) dut(.sys_clk(clk),.rst_sys_n(rst),.timestamp_now(ts),.clock_locked(locked),.link_ready(link),
+      .fx3_reset_n(fx3_n),.usb_rx_fire(rx_fire),
       .acquisition_running(1'b0),.watchdog_expired(wd),.module_error_summary(es),.module_irq(irq),
       .protocol_error_count(protocol_errors),.crc_error_count(crc_errors),.tx_fifo_level(32'd20),.rx_fifo_level(32'd10),.total_drop_count(drops),
       .gate_drop_total(32'd11),.forced_clear_count(32'd12),.packet_error_count(32'd13),
@@ -36,6 +37,22 @@ module tb_system_registers_semantics;
     initial begin
       drops=0;
       repeat(4)@(negedge clk);rst=1;
+      // Neither physical reset nor waiting without a host starts the timer.
+      repeat(32)@(negedge clk);rr('h800c,0);rr('h000c,0);
+      fx3_n=1;repeat(64)@(negedge clk);rr('h8014,0);rr('h800c,0);rr('h000c,0);
+      crc_errors=1;repeat(2)@(negedge clk);rr('h800c,2);
+      crc_errors=0;wr('h800c,2,0);wr('h000c,2,0);
+      // Ready on the deadline wins. Later physical reset starts a new epoch.
+      rx_fire=1;@(negedge clk);rx_fire=0;repeat(15)@(negedge clk);
+      link=1;rr('h8014,1);rr('h800c,0);rr('h000c,0);
+      wr('h8004,3,0);if(!fxreset)$fatal(1,"missing FX3 reset");
+      fx3_n=0;link=0;repeat(4)@(negedge clk);rr('h800c,0);rr('h000c,0);
+      fx3_n=1;repeat(32)@(negedge clk);rr('h800c,0);rr('h000c,0);
+      // Repeated traffic cannot postpone timeout, and an active error beats W1C.
+      rx_fire=1;repeat(16)@(negedge clk);if(err!==0)$fatal(1,"early USB timeout");
+      rx_fire=0;@(negedge clk);if(err!==8)$fatal(1,"missing USB timeout");
+      wr('h800c,8,0);rr('h800c,8);link=1;rr('h800c,8);
+      wr('h000c,8,0);rr('h000c,8);wr('h800c,8,0);wr('h000c,8,0);rr('h000c,0);
       rr('h0020,'h5a5a);rr('h0104,1);rr('h7004,1);rr('h8004,1);
       wr('h0104,0,1);wr('h0104,5,1);wr('h7004,5,1);wr('h8004,5,1);
       wr('h010c,0,0);wr('h700c,0,0);wr('h800c,0,0);

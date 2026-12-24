@@ -4,7 +4,7 @@ module tb_sdfm300_baud_rates;
     reg rst=0,rx=1,cv=0,cw=0;
     reg [31:0] ca=0,cd=0;wire cr,ce,mv,ml;wire [31:0] md;
     integer rates[0:6];integer j,k,ns_bit,packets=0;
-    sdfm300_uart dut(.sys_clk(clk),.rst_sys_n(rst),.uart_rxd(rx),
+    sdfm300_uart #(.BOOT_STOP_TICKS(20000),.QUIET_TICKS(10000)) dut(.sys_clk(clk),.rst_sys_n(rst),.host_kick(1'b0),.host_stop(1'b0),.uart_rxd(rx),
         .timestamp_now(64'd1),.time_sync_valid(1'b0),.time_sync_seq(32'd0),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),
         .cfg_ready(cr),.cfg_error(ce),.m_valid(mv),.m_ready(1'b1),.m_data(md),.m_last(ml));
@@ -27,12 +27,15 @@ module tb_sdfm300_baud_rates;
         repeat(8)@(negedge clk);rst=1;
         for(j=0;j<7;j=j+1)begin
             wr('h6504,0);wr('h6510,rates[j]);wr('h6504,1);
+            wait(dut.init_done);wr('h6560,2);wait(!dut.command_busy);
             ns_bit=1000000000/rates[j];repeat(20)@(negedge clk);
             serial('h5c);serial('h02);serial('h11);serial('hec);
+            serial('h5c);serial('h02);serial('h11);serial('hec);
             repeat(50)@(negedge clk);
+            wr('h6560,0);wait(!dut.command_busy);
             if(packets!=j+1)$fatal(1,"no manual frame at baud=%d packets=%d",rates[j],packets);
         end
         $display("TB_SDFM300_BAUD_RATES_PASS seven physical serial rates at SYS100MHz");$finish;
     end
-    initial begin #20000000;$fatal(1,"watchdog");end
+    initial begin #100000000;$fatal(1,"watchdog");end
 endmodule

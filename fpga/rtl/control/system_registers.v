@@ -7,6 +7,7 @@ module system_registers #(
     input wire sys_clk,rst_sys_n,
     input wire [63:0] timestamp_now,
     input wire clock_locked,link_ready,acquisition_running,watchdog_expired,
+    input wire fx3_reset_n,usb_rx_fire,
     input wire [31:0] module_error_summary,module_irq,
     input wire [31:0] protocol_error_count,crc_error_count,
     input wire [31:0] tx_fifo_level,rx_fifo_level,total_drop_count,
@@ -62,7 +63,25 @@ module system_registers #(
     wire watchdog_event=watchdog_expired && !was_watchdog;
     wire [31:0] clock_events=(!clock_locked || external_clock_event) ? 32'h20 : 32'd0;
     wire [31:0] stream_events=new_drops!=0 ? 32'h4 : 32'd0;
-    wire [31:0] usb_events=(!link_ready && usb_enable ? 32'h8 : 32'd0) |
+    // No deadline while disconnected or enumerating. The first accepted OUT
+    // word starts a one-second DMA-ready deadline; retries cannot extend it.
+    reg usb_ready_seen;
+    reg [31:0] usb_wait_ticks;
+    wire usb_wait_expired=usb_wait_ticks==SYS_CLK_HZ;
+    always @(posedge sys_clk or negedge rst_sys_n)begin
+        if(!rst_sys_n)begin
+            usb_ready_seen<=0;usb_wait_ticks<=0;
+        end else if(!fx3_reset_n)begin
+            usb_ready_seen<=0;usb_wait_ticks<=0;
+        end else begin
+            if(link_ready)usb_ready_seen<=1;
+            if(!usb_enable || link_ready)usb_wait_ticks<=0;
+            else if(!usb_wait_expired && (usb_rx_fire || usb_wait_ticks!=0))
+                usb_wait_ticks<=usb_wait_ticks+1'b1;
+        end
+    end
+    wire usb_not_ready=usb_enable && fx3_reset_n && !link_ready && (usb_ready_seen || usb_wait_expired);
+    wire [31:0] usb_events=(usb_not_ready ? 32'h8 : 32'd0) |
         ((protocol_error_count>previous_protocol_count || crc_error_count>previous_crc_count) ? 32'h2 : 32'd0);
     wire [31:0] system_events=module_error_summary | clock_errors | stream_errors | usb_errors |
         clock_events | stream_events | usb_events | (watchdog_event ? 32'h1 : 32'd0);

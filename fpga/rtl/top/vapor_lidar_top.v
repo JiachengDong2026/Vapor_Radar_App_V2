@@ -512,10 +512,27 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .dila1_fifo_level(dila1_fifo_level),
         .dila1_idle(dila1_idle)
     );
+    // A completed CRC-valid host request renews the range lease. FLAG A is
+    // not a disconnect signal. VaporView reconnects with PING then GET_CAPS.
+    wire host_request=command_valid && command_done && command_status==0;
+    reg last_ping,range_kick,range_stop,control_live;
+    always @(posedge sys_clk or negedge rst_power_n)begin
+        if(!rst_power_n)begin
+            last_ping<=0;range_kick<=0;range_stop<=0;control_live<=0;
+        end else begin
+            control_live<=rst_control_n && usb_enable && CYUSB_RSTN;
+            range_kick<=host_request;
+            if(!rst_control_n)last_ping<=0;
+            else if(host_request)last_ping<=command_id==16'hfe;
+            range_stop<=(control_live && (!rst_control_n || !usb_enable || !CYUSB_RSTN)) ||
+                (host_request && last_ping && command_id==1 && command_payload_bytes==0);
+        end
+    end
     member3_sensor_bank #(.EPSILON_FIFO_DEPTH(4096),.PTB_BOOT_MS(SIMULATION ? 1 : 2000),
         .HC2A_ENABLE(HC2A_ENABLE),.HC2A_DEFAULT_ADDRESS(HC2A_DEFAULT_ADDRESS)) u_member3(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_sensors_n),
+        .range_kick(range_kick),.range_stop(range_stop),
         .cfg_valid((|slave_valid[17:11]) | slave_valid[23]),
         .cfg_write(slave_write),
         .cfg_addr(slave_addr),
@@ -1416,6 +1433,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .timestamp_now(timestamp_now),
         .clock_locked(rst_operational_n),
         .link_ready(link_ready),
+        .fx3_reset_n(CYUSB_RSTN),.usb_rx_fire(rx_valid && rx_ready),
         .acquisition_running(acquisition_running),
         .watchdog_expired(watchdog_expired),
         .module_error_summary(module_error_summary | ((|sys_gpif_counters[127:96]) ? 32'h20 : 32'd0)),

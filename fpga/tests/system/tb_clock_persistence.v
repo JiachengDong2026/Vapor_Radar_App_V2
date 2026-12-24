@@ -22,7 +22,7 @@ module tb_clock_persistence;
         .cfg_valid(cv && ca[15:8]==8'h10),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),.cfg_rdata(tr));
     system_registers #(.USE_EXTERNAL_CLOCK_FAULTS(1),.GPIF_CLK_HZ(50000000)) u_regs(
         .sys_clk(sys),.rst_sys_n(persistent),.timestamp_now(ticks),.clock_locked(operational),.clock_fault_total(total_sys),
-        .link_ready(1'b1),.acquisition_running(1'b0),.watchdog_expired(1'b0),
+        .link_ready(1'b1),.fx3_reset_n(1'b1),.usb_rx_fire(1'b0),.acquisition_running(1'b0),.watchdog_expired(1'b0),
         .module_error_summary(32'd0),.module_irq(32'd0),.protocol_error_count(32'd0),.crc_error_count(32'd0),
         .tx_fifo_level(32'd0),.rx_fifo_level(32'd0),.total_drop_count(32'd0),
         .adc0_fifo_level(32'd0),.adc1_fifo_level(32'd0),.dila0_fifo_level(32'd0),.dila1_fifo_level(32'd0),.sensor_fifo_level(32'd0),

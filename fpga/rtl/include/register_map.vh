@@ -44,6 +44,8 @@
 `define REG_BASE_STEPPER         32'h0000_6700
 `define REG_BASE_STREAM          32'h0000_7000
 `define REG_BASE_USB_GPIF        32'h0000_8000
+// USB ERROR (+0x0C) bit 3: DMA not ready 1 s after first OUT word or
+// loss of latched ready outside physical FX3 reset, not idle enumeration.
 
 // Common offsets.
 `define REG_OFS_ID_VERSION       8'h00
@@ -268,6 +270,11 @@
 `define REG_SDFM300_DEVICE_COMMAND      8'h60
 `define REG_SDFM300_COMMAND_STATUS      8'h64
 `define REG_SDFM300_TX_COMMAND_COUNT    8'h68
+`define REG_SDFM300_GUARD_STATUS        8'h6C
+`define REG_SDFM300_LAST_ERROR          8'h70
+`define REG_SDFM300_STOP_RETRIES        8'h74
+`define REG_SDFM300_START_COUNT         8'h78
+`define REG_SDFM300_STOP_COUNT          8'h7C
 `define REG_SDFM300_COMMAND_API         8'hFC
 `define SDFM300_COMMAND_API_VERSION     32'h53444601
 `define SDFM300_COMMAND_STOP            32'd0

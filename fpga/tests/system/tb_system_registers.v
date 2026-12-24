@@ -6,7 +6,7 @@ module tb_system_registers;
     reg [63:0] ts=64'h12345678ffffffff;
     wire r,e,en,reset,kick,mode,fxreset;wire [31:0] rd,wdms,rm,burst,water,fxms,err,irqs,reason,faults;
     wire [63:0] sm,raw;
-    system_registers dut(.sys_clk(clk),.rst_sys_n(rst),.timestamp_now(ts),.clock_locked(locked),.link_ready(1'b1),
+    system_registers dut(.sys_clk(clk),.rst_sys_n(rst),.timestamp_now(ts),.clock_locked(locked),.link_ready(1'b1),.fx3_reset_n(1'b1),.usb_rx_fire(1'b0),
       .acquisition_running(1'b0),.watchdog_expired(wd),.module_error_summary(es),.module_irq(irq),
       .protocol_error_count(32'd5),.crc_error_count(32'd2),.tx_fifo_level(32'd20),.rx_fifo_level(32'd10),.total_drop_count(drops),
       .adc0_fifo_level(32'd100),.adc1_fifo_level(32'd200),.dila0_fifo_level(32'd300),.dila1_fifo_level(32'd400),.sensor_fifo_level(32'd500),

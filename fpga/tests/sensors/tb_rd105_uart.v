@@ -19,7 +19,7 @@ module tb_rd105_uart;
         .sys_clk(clk),.rst_sys_n(rst),.timestamp_now(ticks),.time_sync_valid(1'b1),.time_sync_seq(32'd0),.sync_event_pulse(1'b0),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_error(ce),.cfg_rdata(rd),.cfg_error_code(codes),
         .ptb_rxd(1'b1),.ptb_txd(),.rs485_rxd(rx),.rs485_txd(tx),.rs485_de(de),.epsilon_rxd(1'b1),.epsilon_txd(),.epsilon_correction_txd(),
-        .sdfm300_rxd(1'b1),.sdfm300_txd(),.hc2a_rxd(1'b1),.hc2a_txd(),.scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),.scl_drive_low(),.sda_drive_low(),
+        .range_kick(1'b0),.range_stop(1'b0),.sdfm300_rxd(1'b1),.sdfm300_txd(),.hc2a_rxd(1'b1),.hc2a_txd(),.scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),.scl_drive_low(),.sda_drive_low(),
         .gnss_time_tag(),.gnss_time_tag_valid(),.m_valid(mv),.m_ready(ready),.m_data(data),.m_keep(keep),.m_sof(ms),.m_last(ml),
         .m_source_id(sources),.m_msg_id(msg),.m_timestamp(stamps),.m_cycle_id(cycles),.m_flags(flags),.device_online(on),.device_error(errors),.device_drop_count(drops),.device_fifo_level(levels));
     modbus_cfg_bfm cfg(.clk(clk),.rst_n(rst),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(cs),.cfg_ready(cr),.cfg_rdata(rd),.cfg_error(ce));

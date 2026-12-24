@@ -7,14 +7,14 @@ module tb_sdfm300_uart;
     wire mv,ms,ml;wire [31:0] md,mc,mf;wire [3:0] mk;
     wire [15:0] src,msg;wire [63:0] ts;reg [63:0] now=64'h123456789abcdef0;
     sdfm300_model model(.uart_rxd(rx));
-    sdfm300_uart #(.SYS_CLK_HZ(25000000),.FIFO_DEPTH(6)) dut(
-        .sys_clk(clk),.rst_sys_n(rst),.uart_rxd(rx),.uart_txd(tx),
+    sdfm300_uart #(.SYS_CLK_HZ(25000000),.FIFO_DEPTH(6),.BOOT_STOP_TICKS(10000),.QUIET_TICKS(2500)) dut(
+        .sys_clk(clk),.rst_sys_n(rst),.host_kick(1'b0),.host_stop(1'b0),.uart_rxd(rx),.uart_txd(tx),
         .timestamp_now(now),.time_sync_valid(1'b1),.time_sync_seq(32'd1),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(strb),
         .cfg_ready(cr),.cfg_error(ce),.cfg_error_code(code),.cfg_rdata(rd),
         .m_valid(mv),.m_ready(mready),.m_data(md),.m_keep(mk),.m_sof(ms),.m_last(ml),
         .m_source_id(src),.m_msg_id(msg),.m_timestamp(ts),.m_cycle_id(mc),.m_flags(mf));
-    always @(posedge clk)if(rst && tx!==1'b1)$fatal(1,"unsolicited device TX");
+    always @(posedge clk)if(rst && !dut.command_busy && tx!==1'b1)$fatal(1,"unsolicited device TX");
     task wr;input [31:0] a,d;input [3:0] expected;begin
         @(negedge clk);cv=1;cw=1;ca=a;cd=d;
         #1;if(!cr||code!==expected||ce!==(expected!=0))$fatal(1,"write %h code=%d expected=%d",a,code,expected);
@@ -56,6 +56,8 @@ module tb_sdfm300_uart;
         wr('h6510,500000,7);wr('h6514,2,5);wr('h6518,1,5);wr('h6524,0,5);
         wr('h6544,1,5);wr('h654c,10,5);wr('h6550,0,5);wr('h6558,203,5);
         wr('h6504,4,7);wr('h6548,2500,0);wr('h6504,1,0);
+        wait(dut.init_done);wr('h6560,2,0);wait(!dut.command_busy);hf(209,0);
+        read_eq('h6534,0);read_eq('h6520,0);
         wr('h6510,115200,8);hf(209,0);hf(209,0);hf(209,0);
         read_eq('h6538,1);read_eq('h6534,6);read_eq('h6528,3);
         mready=1;wait(beats==6);repeat(5)@(negedge clk);
@@ -67,9 +69,13 @@ module tb_sdfm300_uart;
         read_eq('h6520,0);read_eq('h6540,1);
         wr('h653c,25000000,0);wr('h6504,0,0);hf(209,0);
         if(beats!=9||dut.online||dut.distance_valid)$fatal(1,"disable");
-        wr('h6504,2,0);read_eq('h6528,0);read_eq('h6538,0);read_eq('h6510,460800);
-        wr('h6504,1,0);hf(209,0);wait(beats==12);
-        $display("TB_SDFM300_UART_PASS baud/retired/cfg/noTX/backpressure/drop/noecho/timeout/disable/reset");$finish;
+        wait(!dut.command_busy);wr('h6504,2,0);read_eq('h6528,0);read_eq('h6538,0);read_eq('h6510,460800);
+        wr('h6504,1,0);wait(dut.init_done);wr('h6560,2,0);wait(!dut.command_busy);
+        hf(209,0);hf(209,0);wait(beats==12);
+        mready=0;hf(209,0);hf(209,0);wr('h6560,0,0);read_eq('h6520,0);
+        repeat(20)@(negedge clk);mready=1;repeat(25)@(negedge clk);
+        if(beats!=15 || mv)$fatal(1,"STOP must finish only the already presented record");
+        $display("TB_SDFM300_UART_PASS baud/retired/cfg/stop/backpressure/drop/noecho/timeout/disable/reset");$finish;
     end
     initial begin #30000000;$fatal(1,"watchdog");end
 endmodule

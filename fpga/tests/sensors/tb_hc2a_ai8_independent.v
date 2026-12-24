@@ -30,11 +30,12 @@ module tb_hc2a_ai8_independent #(parameter integer INCLUDE_SDFM300=0);
     reg [31:0] value;
     reg [15:0] rng=16'h5a5a;
     reg block_output=0;
+    defparam dut.u_5.BOOT_STOP_TICKS=20000,dut.u_5.QUIET_TICKS=2000;
     member3_sensor_bank #(.SYS_CLK_HZ(SYS_CLK_HZ),.FIFO_DEPTH(64),.PTB_BOOT_MS(1)) dut(
         .sys_clk(clk),.rst_sys_n(rst_n),.timestamp_now(ticks),.time_sync_valid(1'b1),.time_sync_seq(32'd3),.sync_event_pulse(1'b0),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),.cfg_ready(cr),.cfg_error(ce),.cfg_rdata(rd),
         .ptb_rxd(1'b1),.rs485_rxd(rxd),.rs485_txd(txd),.rs485_de(de),.epsilon_rxd(1'b1),
-        .hc2a_rxd(hc_rxd),.hc2a_txd(hc_txd),.sdfm300_rxd(sdfm300_rxd),.sdfm300_txd(sdfm300_txd),.scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),
+        .hc2a_rxd(hc_rxd),.hc2a_txd(hc_txd),.range_kick(1'b0),.range_stop(1'b0),.sdfm300_rxd(sdfm300_rxd),.sdfm300_txd(sdfm300_txd),.scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),
         .m_valid(mv),.m_ready(ready),.m_data(data),.m_keep(keep),.m_sof(ms),.m_last(ml),
         .m_source_id(source_id),.m_msg_id(msg_id),.m_timestamp(stamp),.m_flags(flags),
         .device_online(online),.device_error(errors),.device_drop_count(drops),.device_fifo_level(levels));
@@ -110,7 +111,7 @@ module tb_hc2a_ai8_independent #(parameter integer INCLUDE_SDFM300=0);
     initial begin
         repeat(10)@(negedge clk);rst_n=1;
         #5000000;if(de||hc_txd!==1||hc_requests||ai_requests)$fatal(1,"DISABLED_STARTUP_TRAFFIC");
-        if(INCLUDE_SDFM300)wr('h6504,1);
+        if(INCLUDE_SDFM300)begin wr('h6504,1);wait(dut.u_5.init_done && !dut.u_5.command_busy);wr('h6560,2);end
         wr('h611c,100);wr('h6668,0); wr('h662c,100);wr('h6104,1);wr('h6604,1);
         wait(hc_packets>=2 && ai_packets>=2);stage=1;
         if(hc_record[95:64]!==32'h42480000||hc_record[159:128]!==32'h41cc0000||ai_writes)
@@ -176,7 +177,7 @@ module tb_hc2a_ai8_independent #(parameter integer INCLUDE_SDFM300=0);
         end
     endtask
     initial begin
-        wait(INCLUDE_SDFM300 && rst_n);wait(dut.u_5.enabled);
+        wait(INCLUDE_SDFM300 && rst_n);wait(dut.u_5.state==dut.u_5.WAIT_FRAME);
         forever begin
             // SDFM300 raw 12345 -> 123450 mm, with inverted byte sum.
             sdfm300_byte('h5c);sdfm300_byte('h39);sdfm300_byte('h30);sdfm300_byte('h96);

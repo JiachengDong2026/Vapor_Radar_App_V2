@@ -1,3 +1,5 @@
+> 2026-12-24：SDFM300 复位后独立执行 STOP，采集使能不再足以产生测距数据。显式启动、断线保护及验收边界见[接口与验证](sensors/SDFM300.md)。USB 等待主机下行与 DMA 未就绪超时的区别见[协议](../protocol/FPGA_HOST_PROTOCOL_V1.0.md)。
+
 > 2026-11-15现场接口：原位、遥测两台温控经CON11-5/7、6/8的6800/6900原始UART桥接入，38400/8N1下均自报型号103、版本4370；每台内部通道1，协议由主机处理，桥ID不表示实体型号。见[两路TEC103契约](sensors/TEC103_GPIO_20261115.md)。默认lane1仍为独立HC2A，AI8自动八路扫描与CON19、SDFM300与CON21保持。现用BIT的source004A/page6A00与能力0x3B仍存在，但6A定义为legacy CON19实验路径，现场上位机不呈现、不自动启用或发送仪表事务。复用已签核且已JTAG/只读验证的同一BIT，本轮不改RTL、不生成新BIT。下面2026-09-16内容是归档记录。
 
 > 正式归档：2026-09-23。本文源于2026-09-16集成版本；旧文中的Test专用、V2只读和当轮未上板描述属于当时记录。当前目录、六路既有实测及本轮离线边界以[正式集成修订](../INTEGRATION_REVISION_20260923.md)为准。
@@ -39,6 +41,6 @@ EPSILON启用后先被动接收有效FDILink，约2.5秒未收到有效帧才执
 
 命令decoder、action与status poller经事务仲裁访问21页crossbar。cfg错误码沿用地址5、只读6、范围7、忙8、超时9。动作最长2秒，decoder3秒；设温最终结果可读664C/6654，不能仅看WRITE shadow返回成功。
 
-CLOCK RESET_MASK bits0..5为ADC/DILA、WMS/DAC、传感器、电机、stream/packetizer、USB/GPIF。复位先排空响应/数据；时间戳与系统诊断持久保存。FX3 FLAG A被观察到后锁存link_ready，它不是实时USB在线标志。FPGA内部复位与FX3物理reset分别控制。
+CLOCK RESET_MASK bits0..5为ADC/DILA、WMS/DAC、传感器、电机、stream/packetizer、USB/GPIF。复位先排空响应/数据；时间戳与系统诊断持久保存。FX3 FLAG A被观察到后锁存link_ready，它不是实时USB在线标志。FPGA内部复位与FX3物理reset分别控制。USB 未就绪计时以 SYS 域 RX FIFO 首次 `rx_valid && rx_ready` 为起点，不以复位释放或 FPGA 自发上传为起点；只有物理复位才清除本轮就绪历史。
 
 双 AD4630 四 lane SDR，默认 1 MS/s，采集 SCK 50 MHz、配置 SPI 5 MHz、CS hold 两 SYS 周期；以上为 SYS 档。双路最高回读 1997395 S/s，见[独立时钟修订](../INTEGRATION_REVISION_20261224_ADC.md)。旧 ADC3660 路径保留 50 MHz DDR 采样 CDC。DAC v1.6 最高 1000000 点/s，见[串行修订](../INTEGRATION_REVISION_20261224_SERIAL.md)。正式验收需要本版完整route和pad checker，不能引用独立工程时序替代。

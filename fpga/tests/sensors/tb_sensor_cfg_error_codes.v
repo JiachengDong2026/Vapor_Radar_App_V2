@@ -7,7 +7,7 @@ module tb_sensor_cfg_error_codes;
     member3_sensor_bank #(.FIFO_DEPTH(16),.PTB_BOOT_MS(1),.HC2A_ENABLE(0)) dut(
         .sys_clk(clk),.rst_sys_n(rst),.timestamp_now(64'd0),.time_sync_valid(1'b0),.time_sync_seq(32'd0),.sync_event_pulse(1'b0),
         .cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(ws),.cfg_ready(ready),.cfg_error(error),.cfg_rdata(rd),.cfg_error_code(reasons),
-        .ptb_rxd(1'b1),.rs485_rxd(1'b1),.epsilon_rxd(1'b1),.sdfm300_rxd(1'b1),
+        .ptb_rxd(1'b1),.rs485_rxd(1'b1),.epsilon_rxd(1'b1),.range_kick(1'b0),.range_stop(1'b0),.sdfm300_rxd(1'b1),
         .scl_i(1'b1),.sda_i(1'b1),.bmp_int(1'b0),.m_ready(8'hff));
     task access;input integer l;input write;input [7:0] ofs;input [31:0] value;input [3:0] strobes,code;
         reg [31:0] expected;begin

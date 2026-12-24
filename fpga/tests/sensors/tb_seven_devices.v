@@ -10,12 +10,13 @@ module tb_seven_devices;
     wire [223:0] data,cycle,flags,errors,drops,levels;
     wire [27:0] keep;wire [111:0] source_id,msg_id;wire [447:0] timestamp;
     wire [63:0] tag;wire tag_valid;
+    defparam dut.u_5.BOOT_STOP_TICKS=20000,dut.u_5.QUIET_TICKS=2000;
     member3_sensor_bank #(.SYS_CLK_HZ(25000000),.PTB_BOOT_MS(1),.HC2A_ENABLE(0))dut(
         .sys_clk(clk),.rst_sys_n(rst),.timestamp_now(now),.time_sync_valid(1'b1),.time_sync_seq(32'd42),
         .sync_event_pulse(sync_pulse),.cfg_valid(cv),.cfg_write(cw),.cfg_addr(ca),.cfg_wdata(cd),.cfg_wstrb(4'hf),
         .cfg_ready(cr),.cfg_error(ce),.cfg_rdata(rd),
         .ptb_rxd(ptb_rx),.ptb_txd(ptb_tx),.rs485_rxd(bus_rx),.rs485_txd(bus_tx),.rs485_de(bus_de),
-        .epsilon_rxd(eps_rx),.epsilon_txd(eps_tx),.sdfm300_rxd(sdfm300_rx),.sdfm300_txd(sdfm300_tx),
+        .epsilon_rxd(eps_rx),.epsilon_txd(eps_tx),.range_kick(1'b0),.range_stop(1'b0),.sdfm300_rxd(sdfm300_rx),.sdfm300_txd(sdfm300_tx),
         .scl_i(scl),.sda_i(sda),.bmp_int(1'b0),
         .scl_drive_low(scl_low),.sda_drive_low(sda_low),.gnss_time_tag(tag),.gnss_time_tag_valid(tag_valid),
         .m_valid(mv),.m_ready(ready),.m_data(data),.m_keep(keep),.m_sof(ms),.m_last(ml),
@@ -97,6 +98,7 @@ module tb_seven_devices;
         @(negedge clk);cv=0;
         wr('h6018,10);wr('h611c,20);wr('h6210,500000);wr('h6314,100);wr('h6414,20);wr('h6668,0); wr('h662c,20);
         wr('h6004,1);wr('h6104,1);wr('h6204,1);wr('h6304,1);wr('h6404,1);wr('h6504,1);wr('h6604,1);
+        wait(dut.u_5.init_done);wr('h6560,2);
         #20000000;run_sources=1;
         wait(packets[0]>=2&&packets[1]>=2&&packets[2]>=2&&packets[3]>=2&&packets[4]>=2&&packets[5]>=2&&packets[6]>=2);
         random_ready=0;#120000000;random_ready=1;

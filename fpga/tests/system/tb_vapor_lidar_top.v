@@ -122,6 +122,15 @@ module tb_vapor_lidar_top #(parameter integer HC2A_ENABLE=0);
     reg [3:0] ready_pipe=0,partial_pipe=0;reg [2:0] rx_pipe=0;
     integer input_word=0,read_delay=0,byte_count=0,got=0,frame_count=0,space=256,cooldown=0,tick=0;
     integer i,seq,total,payload;reg [31:0] crc;
+    // GPIF vectors 1/2 are PING/GET_CAPABILITIES; vector 60 has a bad CRC.
+    integer range_kicks=0,reconnects=0;
+    always @(posedge dut.sys_clk)begin
+        if(dut.range_kick)range_kicks=range_kicks+1;
+        if(dut.range_stop && dut.range_kick)begin
+            if(range_kicks!=2)$fatal(1,"unexpected range session reset");
+            reconnects=reconnects+1;
+        end
+    end
     reg [63:0] before_reset;
     assign FPGA_GPIF_CTL[4]=ready_pipe[3];
     assign FPGA_GPIF_CTL[6]=partial_pipe[3];
@@ -187,6 +196,10 @@ module tb_vapor_lidar_top #(parameter integer HC2A_ENABLE=0);
             masks[14*64+14]=8'hff;masks[14*64+15]=8'hff;
         end
         wait(got==RESPONSES);before_reset=dut.timestamp_now;
+        if(range_kicks!=RESPONSES-1 || reconnects!=1 || dut.u_member3.u_5.start_count!=0)
+            $fatal(1,"range protection kicks=%d reconnects=%d",range_kicks,reconnects);
+        if(dut.link_ready!==1'b1 || dut.u_system.usb_errors[3]!==1'b0)
+            $fatal(1,"false USB not-ready after GPIF startup/backpressure");
         if(HC2A_ENABLE && (!dut.module_present[16] || dut.u_member3.bus_request[0]))
             $fatal(1,"SDFM300_MUST_REMAIN_PRESENT_OR_HC2A_BUS_ISOLATION");
         wait(!dut.rst_control_n);

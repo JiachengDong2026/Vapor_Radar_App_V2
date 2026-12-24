@@ -54,7 +54,10 @@ module tb_vapor_sensor_integration #(parameter integer GPIF_TEST_HZ=50000000);
     end
 
     // Independent GPIF model: delayed flags, two-edge DQ latency, finite room.
-    localparam CMD_WORDS=196;
+    // Keep full UART timing, reducing only the boot wait and quiet interval.
+    defparam dut.u_member3.u_5.BOOT_STOP_TICKS=200000,dut.u_member3.u_5.QUIET_TICKS=10000;
+    localparam CMD_WORDS=210;
+    integer available=196;
     reg [31:0] commands[0:CMD_WORDS-1];reg [31:0] slave_dq=0,pending_read;
     reg [3:0] wf=0,wp=0;reg [2:0] rf=0,rp=0;
     assign ctl[4]=wf[3];assign ctl[6]=wp[3];assign ctl[5]=rf[2];assign ctl[8]=rp[2];
@@ -173,13 +176,15 @@ module tb_vapor_sensor_integration #(parameter integer GPIF_TEST_HZ=50000000);
             else if(!host_stall&&tick%397==0&&space<64)space=64;
             if(space==0)stalled_cycles=stalled_cycles+1;
             wf<=#8 {wf[2:0],(space>0&&commit_wait==0)};wp<=#8 {wp[2:0],(space>8&&commit_wait==0)};
-            rf<=#8 {rf[1:0],(cmd_pos<CMD_WORDS)};rp<=#8 {rp[1:0],(cmd_pos<CMD_WORDS-11)};
+            rf<=#8 {rf[1:0],(cmd_pos<available)};rp<=#8 {rp[1:0],(cmd_pos<available-11)};
         end
     end
     initial begin
         $readmemh("sensor_commands.hex",commands);
         for(k=0;k<7;k=k+1)begin counts[k]=0;beat_write[k]=0;beat_read[k]=0;frame_write[k]=0;frame_read[k]=0;building_beats[k]=0;end
-        wait(responses==14);$display("TOP_SENSOR_CONFIG_GPIF_PASS");
+        wait(responses==14);wait(dut.u_member3.u_5.init_done);
+        if(dut.u_member3.u_5.start_count!=0 || dut.device_online[5])$fatal(1,"implicit START");
+        available=CMD_WORDS;wait(responses==15);$display("TOP_SENSOR_CONFIG_GPIF_PASS");
         #20000000;run_sources=1;
         wait(gnss_tags>=1);#1000;sync_pulse=1;#100;sync_pulse=0;
         wait(counts[0]>=2&&counts[1]>=2&&counts[2]>=2&&counts[3]>=2&&counts[4]>=2&&counts[5]>=2&&counts[6]>=2);
