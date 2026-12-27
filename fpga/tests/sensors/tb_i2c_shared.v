@@ -112,7 +112,16 @@ module i2c_shared_test #(parameter integer DEVICES=3);
         repeat(10)@(negedge clk);rst=1;repeat(10)@(negedge clk);
         if(DEVICES&1)begin wr('h6338,1,1);wr('h631c,18,1);wr('h6314,100,0);end
         if(DEVICES&2)begin wr('h641c,1,1);wr('h6418,3,1);wr('h6414,20,0);end
-        if(DEVICES&1)wr('h6304,1,0);if(DEVICES&2)wr('h6404,1,0);
+        if(DEVICES&1)begin
+            nack=1;wr('h6304,1,0);wait(errs[1]);
+            wait(rv[0]);wait(!rv[0]);wr('h6304,0,0);
+            repeat(25000)@(negedge clk);
+            ca='h6308;cv=1;cw=0;@(negedge clk);
+            if(!cr[0] || (rd[31:0]&32'h1b)!==0 || !errs[1])$fatal(1,"BMP NACK disable %h",rd[31:0]);
+            cv=0;repeat(6000)begin @(negedge clk);if(rv[0])$fatal(1,"BMP retry after disable");end
+            nack=0;wr('h630c,2,0);wr('h6304,1,0);
+        end
+        if(DEVICES&2)wr('h6404,1,0);
         ready=DEVICES;
         wait((!(DEVICES&1)||bmp_records>=3)&&(!(DEVICES&2)||sht_records>=3));
         if(DEVICES&2)begin

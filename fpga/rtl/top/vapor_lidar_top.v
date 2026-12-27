@@ -1421,7 +1421,9 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
     system_registers #(.GPIF_CLK_HZ(GPIF_CLK_HZ),.USE_EXTERNAL_CLOCK_FAULTS(1)) u_system(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_power_n),
-        .cfg_valid(slave_valid[0] || slave_valid[1] || slave_valid[19] || slave_valid[20]),
+        // System register decode still selects only its own pages. Observe
+        // acquisition/config writes too, to invalidate a pending handoff.
+        .cfg_valid(|slave_valid),
         .cfg_write(slave_write),
         .cfg_addr(slave_addr),
         .cfg_wdata(slave_wdata),

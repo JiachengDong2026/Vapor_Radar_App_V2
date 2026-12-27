@@ -44,7 +44,10 @@ module bmp390_driver #(
     integer j;
     assign cfg_ready=access;
     assign req_addr=address;
-    assign req_valid=state==ISSUE;
+    // A disable may coincide with a grant. Do not withdraw an accepted
+    // transaction: the shared arbiter owns it until done (including NACK).
+    wire stopping=!enabled || (write_fire && offset==4 && !merged[0]);
+    assign req_valid=state==ISSUE && enabled;
     always @* begin
         req_write_len=1;req_read_len=1;req_write_data=0;
         case(op)
@@ -125,7 +128,9 @@ module bmp390_driver #(
                 default:;
             endcase
             if(drop_pulse)errors[2]<=1;
-            case(state)
+            if(stopping && !(state==ISSUE && req_valid && req_ready) && state!=WAIT_DONE)begin
+                state<=OFF;online<=0;int_pending<=0;elapsed_ms<=0;
+            end else case(state)
                 OFF:if(enabled)begin
                     state<=BOOT;elapsed_ms<=0;op<=0;osr<=osr_shadow;odr<=odr_shadow;iir<=iir_shadow;pwr<=pwr_shadow;pending<=0;
                 end
@@ -135,9 +140,10 @@ module bmp390_driver #(
                     if(op==8)begin sample_time<=int_pending?int_time:timestamp_now;sample_sync<=int_pending?int_sync:time_sync_valid;int_pending<=0;end
                 end
                 WAIT_DONE:if(done)begin
-                    response<=read_data;state<=PROCESS;
+                    response<=read_data;state<=stopping?OFF:PROCESS;
+                    if(stopping)begin online<=0;int_pending<=0;end
                     if(error!=0)begin i2c_errors<=i2c_errors+1'b1;errors[1]<=1;if(error==2)errors[0]<=1;
-                        online<=0;state<=BOOT;op<=0;elapsed_ms<=0;end
+                        online<=0;state<=stopping?OFF:BOOT;op<=0;elapsed_ms<=0;end
                 end
                 PROCESS:case(op)
                     0:begin op<=1;state<=BOOT;elapsed_ms<=0;end

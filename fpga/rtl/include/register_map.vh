@@ -5,6 +5,9 @@
 // Module base addresses. Each module owns one 0x100-byte page unless explicitly
 // extended by a future document revision.
 // -----------------------------------------------------------------------------
+`define REG_RESUME_API            32'h0000_0054
+`define REG_RESUME_LO             32'h0000_0058
+`define REG_RESUME_HI             32'h0000_005C
 `define REG_BASE_SYSTEM          32'h0000_0000
 `define REG_BASE_CLOCK_RESET     32'h0000_0100
 `define REG_BASE_TIME_SYNC       32'h0000_1000

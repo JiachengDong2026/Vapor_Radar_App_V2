@@ -89,6 +89,18 @@ module system_registers #(
     wire [31:0] write_bits=cfg_wdata & mask;
     wire [31:0] reason_clear=(write_fire && {page,offset}==16'h003c) ? write_bits : 32'd0;
     wire software_event=write_fire && {page,offset}==16'h0004 && write_bits[1];
+    // Volatile handoff only; no path from this value to any enable.
+    reg [63:0] resume_cookie;
+    always @(posedge sys_clk)begin
+        if(!rst_sys_n || !clock_locked || watchdog_expired || software_event || clock_reset_request || clock_fault_event)
+            resume_cookie<=0;
+        else if(cfg_valid && cfg_write && ((page>=8'h20 && page<=8'h51) ||
+                (page==0 && (offset==4 || offset==8'h2c || offset==8'h30 || offset==8'h34 || offset==8'h50))))
+            resume_cookie<=0;
+        else if(write_fire && cfg_addr==32'h58)resume_cookie[31:0]<=merged;
+        else if(write_fire && cfg_addr==32'h5c)resume_cookie[63:32]<=merged;
+    end
+
     assign cfg_ready=selected;
     always @* begin
         cfg_error=0;cfg_rdata=0;merged=0;cfg_error_code=0;known_register=1;writable_register=1;
@@ -113,6 +125,9 @@ module system_registers #(
                 16'h0048:cfg_rdata=protocol_error_count;
                 16'h004c:cfg_rdata=crc_error_count;
                 16'h0050:cfg_rdata=raw_stream_mask[63:32];
+                16'h0054:cfg_rdata=32'h52534d01;
+                16'h0058:cfg_rdata=resume_cookie[31:0];
+                16'h005c:cfg_rdata=resume_cookie[63:32];
                 16'h0100:cfg_rdata=32'h00030101;
                 16'h0104:cfg_rdata=1;
                 16'h0108:cfg_rdata={24'd0,(|clock_errors),2'd0,clock_locked,2'd0,clock_locked,1'b1};
@@ -209,7 +224,7 @@ module system_registers #(
                 case({page,offset})
                     16'h0004:if((cfg_wdata & mask & ~32'd3)!=0)cfg_error=1;
                     16'h000c,16'h0038,16'h003c,16'h010c,16'h700c,16'h800c:begin end
-                    16'h002c,16'h0030,16'h0034,16'h0050:begin end
+                    16'h002c,16'h0030,16'h0034,16'h0050,16'h0058,16'h005c:begin end
                     16'h0040:if(merged>3600000)cfg_error=1;
                     16'h0044:begin end
                     16'h0120:if(merged[31:6]!=0)cfg_error=1;
