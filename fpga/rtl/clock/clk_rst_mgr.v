@@ -30,7 +30,13 @@ module clk_rst_mgr #(
         end
         assign dac_clk=serial;
         assign dac_pad_clk=serial;
-        assign #0.407 dac_phase_clk=serial;
+        // Same rising edge as serial; SYNC releases 1/5 cycle later.
+        reg serial_phase=0;
+        always @(posedge serial)begin
+            serial_phase=1'b1;
+            #0.813 serial_phase=1'b0;
+        end
+        assign dac_phase_clk=serial_phase;
         // synthesis translate_on
         reg [4:0] lock_count;
         always @(posedge ref_clk or negedge ext_reset_n)
@@ -59,7 +65,7 @@ module clk_rst_mgr #(
             .CLKOUT3(ref25_raw),.CLKOUT3B(),.CLKOUT4(),.CLKOUT5(),.CLKOUT6(),.LOCKED(primary_locked));
         BUFG u_ref150(.I(ref150_raw),.O(ref150));
         MMCME4_BASE #(.CLKIN1_PERIOD(6.666667),.DIVCLK_DIVIDE(5),.CLKFBOUT_MULT_F(41.0),
-            .CLKOUT0_DIVIDE_F(5.0),.CLKOUT1_DIVIDE(5),.CLKOUT1_PHASE(36.0),.CLKOUT2_DIVIDE(5)) u_serial_mmcm(
+            .CLKOUT0_DIVIDE_F(5.0),.CLKOUT1_DIVIDE(5),.CLKOUT1_DUTY_CYCLE(0.200),.CLKOUT2_DIVIDE(5)) u_serial_mmcm(
             .CLKIN1(ref150),.CLKFBIN(serial_fb_buf),.RST(!primary_locked),.PWRDWN(1'b0),
             .CLKFBOUT(serial_fb),.CLKOUT0(serial_raw),.CLKOUT1(phase_raw),.CLKOUT2(pad_raw),
             .CLKFBOUTB(),.CLKOUT0B(),.CLKOUT1B(),.CLKOUT2B(),.CLKOUT3(),.CLKOUT3B(),

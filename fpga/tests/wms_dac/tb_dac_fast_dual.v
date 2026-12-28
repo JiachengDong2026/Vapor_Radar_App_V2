@@ -29,6 +29,7 @@ module tb_dac_fast_dual #(parameter DDR=0,SERIAL=0);
         integer accepted=0,completed=0;
         reg [19:0] expected[0:3];
         reg [65:0] tags[0:3];
+        // XSim UNISIM adds a 100 ps C-to-Q arc; the portable model is ideal.
         realtime prev_tick=0,fall_tick,first_fall,launch_tick;
         integer edges;
         always @(posedge clk)begin
@@ -46,14 +47,21 @@ module tb_dac_fast_dual #(parameter DDR=0,SERIAL=0);
                 completed=completed+1;
             end
         end
-        always @(negedge sync_n[g])begin launch_tick=$realtime;edges=0;end
+        always @(negedge sync_n[g])begin
+            if(period==100 && prev_tick!=0 && $realtime-prev_tick<52.030)$fatal(1,"SYNC_HIGH");
+            launch_tick=$realtime;edges=0;
+        end
         always @(negedge sclk[g])if(!sync_n[g] && accepted>completed)begin
-            if(edges==0)first_fall=$realtime;
+            if(edges==0)begin
+                first_fall=$realtime;
+                if(period==100 && (first_fall-launch_tick<8.028 || first_fall-launch_tick>8.132))$fatal(1,"SYNC_SETUP %f",first_fall-launch_tick);
+            end
             else if(period==100 && ($realtime-fall_tick<40.649 || $realtime-fall_tick>40.652))$fatal(1,"SPI_PERIOD");
             edges=edges+1;fall_tick=$realtime;
         end
         always @(posedge sync_n[g])if(reset_n[g] && accepted>completed)begin
             if(edges!=24)$fatal(1,"SPI_FALL_COUNT");
+            if(period==100 && ($realtime-fall_tick<4.876 || $realtime-fall_tick>4.980))$fatal(1,"SYNC_HOLD %f",$realtime-fall_tick);
             if(prev_tick!=0 && ($realtime-prev_tick<period*10-4.067 || $realtime-prev_tick>period*10+4.067))$fatal(1,"UPDATE_SPACING %f",$realtime-prev_tick);
             if(period==100 && prev_tick!=0 && ($realtime-prev_tick<999.999 || $realtime-prev_tick>1000.001))$fatal(1,"1M_SPACING");
             if(fall_tick-first_fall<(period==100?934.95:period==113?1035:period==125?1150:1380)-0.002)$fatal(1,"SPI_FRAME_TIME %f",fall_tick-first_fall);

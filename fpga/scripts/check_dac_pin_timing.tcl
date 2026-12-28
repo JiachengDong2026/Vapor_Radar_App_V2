@@ -1,4 +1,4 @@
-# Source only after route of the 246 MHz single-edge AD5791 RTL and dac_pin_timing.xdc.
+# Source only after route of the 246 MHz dual-edge SYNC AD5791 RTL and dac_pin_timing.xdc.
 # Clock-to-pad bounds include register clock insertion, C->Q, routing and OBUF.
 # Fast/min vs Slow/max subtraction is deliberately conservative across PVT;
 # no common-clock pessimism credit is taken. No false paths are introduced.
@@ -17,8 +17,8 @@ set dac_board_skew 1.0
 set dac_edge_uncertainty 0.550
 set dac_frequency_ppm 100.0
 set dac_tick_min [expr {$dac_period/(1.0+$dac_frequency_ppm/1000000.0)}]
-puts $dac_check_report "AD5791 Rev F, 1.71..3.3 V; falling-edge capture; period=10 ticks, minimum high/low=5/5 ticks; first fall=2, final hold=1"
-puts $dac_check_report "SYS=100MHz DAC=246MHz SYNC=36deg, clock tolerance=100ppm, edge interval uncertainty=0.550ns, PCB differential=1.000ns, load>=10pF"
+puts $dac_check_report "AD5791 Rev F, 1.71..3.3 V; falling-edge capture; period=10 ticks, minimum high/low=5/5 ticks; first fall=2, final hold=1.2"
+puts $dac_check_report "SYS=100MHz DAC=246MHz SYNC=0deg/20% duty, clock tolerance=100ppm, edge interval uncertainty=0.550ns, PCB differential=1.000ns, load>=10pF"
 puts $dac_check_report "All bounds are ns. Board load/skew/tolerance are explicit integration budgets, not PCB measurements."
 proc dac_bound {port transition delay_type} {
     global dac_check_report dac_edge_uncertainty
@@ -29,6 +29,8 @@ proc dac_bound {port transition delay_type} {
     set serial [regexp {^dac_(sdin|sclk|sync_n)} $port]
     set paths [get_timing_paths -delay_type $delay_type -${transition}_to $pobj -max_paths 16 -nworst 16]
     if {![llength $paths] || [llength $paths]>=16} {error "Missing or truncated $transition/$delay_type paths to $port"}
+    set sync [string match dac_sync_n* $port]
+    set edges {}
     set values {}
     foreach path $paths {
         if {[get_property EXCEPTION $path]!=""} {error "DAC pad $port still has an overriding timing exception; remove DAC from slow-GPIO/datapath-only rules"}
@@ -39,19 +41,30 @@ proc dac_bound {port transition delay_type} {
         set start [get_property STARTPOINT_PIN $path]
         set cell [get_cells -of_objects $start]
         set phase [get_property STARTPOINT_CLOCK_EDGE $path]
-        if {![string match FD* [get_property REF_NAME $cell]] || [get_property REF_PIN_NAME $start]!="C"} {error "Expected registered DAC output $port"}
-        set shift [expr {[string match dac_sync_n* $port] ? 0.407 : 0.0}]
-        if {abs($phase-$shift)>0.002} {error "Unexpected WAVEFORM phase $phase at $port"}
+        if {$sync} {
+            if {[get_property REF_NAME $cell] ne "OSERDESE3" || [get_property REF_PIN_NAME $start] ne "CLK"} {error "Expected ODDRE1 SYNC output $port"}
+            if {abs($phase)<0.002} {
+                lappend edges first
+            } elseif {abs($phase-0.2*$expected)<0.002} {
+                lappend edges second
+            } else {error "Unexpected SYNC launch phase $phase at $port"}
+        } else {
+            if {![string match FD* [get_property REF_NAME $cell]] || [get_property REF_PIN_NAME $start]!="C"} {error "Expected registered DAC output $port"}
+            if {abs($phase)>0.002} {error "Unexpected WAVEFORM phase $phase at $port"}
+        }
         set output_pins [get_pins -of_objects $cell -filter {DIRECTION == OUT}]
         foreach net [concat [get_nets -of_objects $output_pins] [get_nets -of_objects $pobj]] {
             set route_state [get_property ROUTE_STATUS $net]
             if {$route_state ni {ROUTED INTRASITE}} {error "DAC pad $port has an unrouted output path: $net status=$route_state"}
         }
         if {[get_property UNCERTAINTY $path]>$dac_edge_uncertainty+0.0001} {error "Observed uncertainty exceeds declared 0.550ns edge budget at $port"}
-        set arrival [expr {[get_property ARRIVAL_TIME $path]-$phase+$shift}]
+        # Bound C-to-pad delay across BOTH arcs. The RTL launch offsets are
+        # included once below, scaled with the fastest allowed reference.
+        set arrival [expr {[get_property ARRIVAL_TIME $path]-$phase}]
         puts $dac_check_report "$port $transition $delay_type phase=$phase arrival=$arrival corner=[get_property CORNER $path] start=$start clock_delay=[get_property STARTPOINT_CLOCK_DELAY $path] datapath=[get_property DATAPATH_DELAY $path]"
         lappend values $arrival
     }
+    if {$sync && [lsort -unique $edges] ne {first second}} {error "Missing SYNC launch edge for $port $transition/$delay_type"}
     set ordered [lsort -real $values]
     return [lindex $ordered [expr {$delay_type eq "max" ? "end" : 0}]]
 }
@@ -70,11 +83,12 @@ foreach ch {0 1} {
             set late($signal,$transition) [dac_bound $port $transition max]
         }
     }
-    # Single-edge 246MHz: first falling edge two ticks after SYNC,
-    # 23*10 intervals, last hold one tick, then 13 ticks high.
+    # 246 MHz: first falling edge two ticks after SYNC,
+    # 23*10 intervals, last hold 1.2 ticks, then 12.8 ticks high.
     set high [expr {$dac_high_ticks*$dac_tick_min}]
     set low [expr {$dac_low_ticks*$dac_tick_min}]
     set first [expr {2*$dac_tick_min}]
+    set sync_high [expr {12.8*$dac_tick_min}]
     set e $dac_edge_uncertainty
     set b $dac_board_skew
     # Same clock phase, FD and pad on consecutive falling edges; no inter-pad skew.
@@ -86,11 +100,11 @@ foreach ch {0 1} {
     dac_requirement $ch t8_sdin_setup [expr {$high+$early(sclk,fall)-$data_latest-$b-$e}] 9
     dac_requirement $ch t9_sdin_hold [expr {$low+$data_earliest-$late(sclk,fall)-$b-$e}] 12
     dac_requirement $ch t4_sync_setup [expr {$first+$early(sclk,fall)-$late(sync_n,fall)-$b-$e}] 5
-    dac_requirement $ch t5_sync_last_fall_hold [expr {$dac_tick_min+$early(sync_n,rise)-$late(sclk,fall)-$b-$e}] 2
-    dac_requirement $ch t6_sync_high [expr {13*$dac_tick_min+$early(sync_n,fall)-$late(sync_n,rise)-$b-$e}] 48
-    dac_requirement $ch t7_sync_high_to_next_fall [expr {13*$dac_tick_min+$first+$early(sclk,fall)-$late(sync_n,rise)-$b-$e}] 8
+    dac_requirement $ch t5_sync_last_fall_hold [expr {1.2*$dac_tick_min+$early(sync_n,rise)-$late(sclk,fall)-$b-$e}] 2
+    dac_requirement $ch t6_sync_high [expr {$sync_high+$early(sync_n,fall)-$late(sync_n,rise)-$b-$e}] 48
+    dac_requirement $ch t7_sync_high_to_next_fall [expr {$sync_high+$first+$early(sclk,fall)-$late(sync_n,rise)-$b-$e}] 8
     dac_requirement $ch t17_sync_fall_to_first_rise [expr {$first+$low+$early(sclk,rise)-$late(sync_n,fall)-$b-$e}] 0
-    dac_requirement $ch t20_sync_high_to_next_rise [expr {4*$dac_tick_min+$early(sclk,rise)-$late(sync_n,rise)-$b-$e}] 0
+    dac_requirement $ch t20_sync_high_to_next_rise [expr {3.8*$dac_tick_min+$early(sclk,rise)-$late(sync_n,rise)-$b-$e}] 0
     dac_requirement $ch t15_clear_low [expr {100.0/1.0001+$early(clr_n,rise)-$late(clr_n,fall)-$b-$e}] 50
     # t21 is 35ns TYPICAL in Table 4, not a guaranteed minimum. Retain the
     # project's 1.01us reset pulse as engineering evidence, not a false limit.

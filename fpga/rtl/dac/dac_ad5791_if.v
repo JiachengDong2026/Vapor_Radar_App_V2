@@ -288,7 +288,7 @@ endmodule
 
 // One phase accumulator for legacy SPI dividers. Each half-edge is quantized
 // to 1/246 MHz; carry the fractional remainder across the whole transfer.
-// 1M mode has no fractional cycles: 23*10 + 2 setup + 1 hold + 13 high.
+// 1M frame = 246 ticks: 23*10 + 2 setup + 1.2 hold + 12.8 high.
 module dac_serial_link(
     input wire clk,phase_clk,pad_clk,reset_n,request,input wire [23:0] word,
     input wire [1:0] mode,input wire [33:0] half_units,
@@ -319,13 +319,18 @@ module dac_serial_link(
     reg [3:0] guard;
     reg [2:0] lead;
     reg ck,sy,di;
-    (* IOB="TRUE" *) reg out_ck=1,out_sy=1,out_di=0;
-    reg pre_sync=1;
-    always @(negedge clk)pre_sync<=sy;
-    always @(posedge phase_clk)out_sy<=pre_sync;
+    (* IOB="TRUE" *) reg out_ck=1,out_di=0;
+    // Assert both halves together. On release, D2 goes high first (0.2 T
+    // after D1); D1 follows on the next rising edge to keep SYNC high.
+    reg sync_first=1;
+    always @(posedge clk)begin
+        if(!live)sync_first<=1;
+        else if(remaining!=0 && lead==1)sync_first<=0;
+        else if(sy)sync_first<=1;
+    end
+    ODDRE1 #(.SRVAL(1'b1)) u_sync(.C(phase_clk),.D1(sync_first),.D2(sy),.SR(1'b0),.Q(sync_n));
     always @(posedge pad_clk)begin out_ck<=ck;out_di<=di;end
     assign sclk=out_ck;
-    assign sync_n=out_sy;
     assign sdin=out_di;
     always @(posedge clk)begin
         if(!live)begin

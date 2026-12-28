@@ -21,3 +21,9 @@
 Vivado 2025.1，KU11P，GPIF 50 MHz，全量综合、实现和 BIT 生成通过。11 个已识别同步端点经过局部布线修复，最终 WNS +0.002 ns，WHS 0.000 ns（报告精度），TNS/THS 0，WPWS +0.595 ns，建立、保持和脉宽失败端点均为 0。334978 条网络全部布通。DAC 最小引脚裕量 +0.096 ns，ADC +0.910 ns。仅 GPIF 转发时钟 PCLK 标为 no_output_delay (LOW)，内部未约束端点 0。DRC 无 Error 或 Critical Warning，仍有 DSP 流水、端口缓冲和无可布线负载提示。
 
 先用 `fpga/scripts/review_cdc.py` 对照原有 `cdc_endpoint_baseline.json`，再用 `python fpga/tests/system/review_dac_inventory.py <review>/endpoint_comparison.json <full_build>/cdc.rpt` 核对精确增量，不能只按条数签核。分别用 Vivado 的 `review_cdc_netlist.tcl` 和 `fpga/tests/system/review_dac_netlist.tcl` 检查同一最终 `routed.dcp`（参数依次为 DCP 和 review 目录）。本次原有两条均匹配，含 GPIF 16 级复位同步器 CDC-10。新增 114 条 CDC-17 为保持至确认的载荷、模式和分频数据，另有 6 条 CDC-3、2 条 CDC-9。逐位核对时钟、源寄存器、锁存使能扇入、同步级和路径限制；6 ns 路径最小裕量 +5.036 ns，12 项总线偏斜最小裕量 +7.555 ns。未替换旧基线。该版尚未实板验证。
+
+## 2026-12-28 — SYNC 双边沿输出修订
+
+仅修改数字输出时序，不变更 DAC 1.6 的寄存器、24 位帧、速率或标签语义。替代上述 36° 单沿路径：两路 SYNC 使用 ODDRE1，246 MHz 同相时钟的高电平占 20%。D1、D2 同拍采样，拉低时两者一起变低；释放时先由 D2 在下降沿拉高，下一上升沿 D1 保持高。取消串行域负沿至移相域正沿的短路径。复位期间回到 SYNC 高、SCLK 高，正常关停仍排空在途帧。
+
+1 MHz 连续帧的 246 拍为：SYNC 建立 2 拍、23 个 10 拍 SCLK 间隔、末下降沿后保持 1.2 拍、SYNC 高 12.8 拍。`tb_dac_serial_dual` 检查边沿、帧序及停机；引脚签核分别覆盖两个发射沿，去除发射相位后按最坏延迟计算，仍扣除 100 ppm、0.550 ns 边沿预算、1 ns 板级差异并按 10 pF 负载检查。另须核对整机脉宽和 CDC。仿真和静态时序不代表板上实测。
