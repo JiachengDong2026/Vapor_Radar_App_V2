@@ -233,7 +233,7 @@ FPGA OUT 接收同样保留坏候选内容并在长度/版本/CRC 失败后只�
 | 000D TIME_ACTION | +0 u32 action；+4 u32 value（8 B） | status |
 | 00FE PING | 任意 0..4052 B | +0 status；+4 原请求 payload，逐字节回显 |
 
-GET 当前常量依次为 `0, 0x0000FFFF, 0x00000100, 100000000, 8192, 4096, 0x3B`。capabilities=FFFF 是已实现能力常量，不能作为设备实物在线或已完成实测的证据；extensions.bit0/1/3/4/5 分别表示 RAW schema2、AI8扫描、EPSILON下行/RTCM、legacy CON19 RD105实验接口、DLIA截止频率；bit2保留为0。bit4不用于发现或启用6800/6900上的两台TTL温控。当前值由 `project_defs.vh` 的 `HOST_EXTENSION_FLAGS` 统一定义。READ 成功固定前导确为 **12 B**，完整应答帧长 `56+4×count`。
+GET 当前常量依次为 `0, 0x0000FFFF, 0x00000100, 100000000, 8192, 4096, 0x7F`（双 AD4630；非双路为 `0x3F`）。capabilities=FFFF 是已实现能力常量，不能作为设备实物在线或已完成实测的证据；extensions.bit0/1/3/4/5 分别表示 RAW schema2、AI8扫描、EPSILON下行/RTCM、legacy CON19 RD105实验接口、DLIA截止频率；bit2 为 AI8 参数，bit6 表示支持 DLIA 按 ADC 原生速率输出。bit4不用于发现或启用6800/6900上的两台TTL温控。当前值由 `project_defs.vh` 的 `HOST_EXTENSION_FLAGS` 与双路专用 `HOST_EXT_DILA_NATIVE` 共同定义。READ 成功固定前导确为 **12 B**，完整应答帧长 `56+4×count`。
 
 READ/WRITE 地址按字节计，必须 4 B 对齐，addr 高 16 位为 0，count 非零，末字节不超过 FFFF。READ reserved 必须 0。WRITE 的 u16 flags 仅 bit0=AUTO_COMMIT 有效，亦即合并的第二个 u32 bit16；其他 flags 位必须 0。MASKED_WRITE 执行 `(old & ~mask) | (value & mask)`。对只读/特殊写语义寄存器不能假设通用 RMW 总是合适。
 
@@ -904,7 +904,7 @@ RAW上传还需要raw_stream_mask对应bit32/33、global_enable及STREAM/USB使�
 | +0x44 / +0x48 | 最近片数 / 周期容量drop计数 |
 | +0x4C / +0x50 / +0x54 | 实际输出Hz / decimation / 独立参考相位增量 |
 
-ADC/DILA同样shadow→commit→active。双AD4630版ADC0共享时序commit/reset要求两ADC均停止且PHY空闲，pending时拒绝启动；ADC1reset仅清本路。改变共同采样率前须排空旧队列，之后重新commit两DLIA。ADC1的4130/4134为只读共同CNV/BUSY参数，4138=80，4140不再映射。DILA实际点率为整数抽取后的读回值，不能总等于请求值。START选择某通道任一WMS/ADC/DILA位会启用完整通道，不能把三者视为互不相关的启动动作。未来高频开发的详细DAC限制与数值规则另见包内source_reference附录。
+ADC/DILA同样shadow→commit→active。双AD4630版ADC0共享时序commit/reset要求两ADC均停止且PHY空闲，pending时拒绝启动；ADC1reset仅清本路。改变共同采样率前须排空旧队列，之后重新commit两DLIA。ADC1的4130/4134为只读共同CNV/BUSY参数，4138=80，4140不再映射。DILA 正请求率按整数抽取，以实际读回为准。仅 extensions.bit6 允许 +1C 写 0，提交时按实际 ADC 率 1:1 输出，详见[原生解调修订](../INTEGRATION_REVISION_20261229_DLIA.md)。START选择某通道任一WMS/ADC/DILA位会启用完整通道，不能把三者视为互不相关的启动动作。未来高频开发的详细DAC限制与数值规则另见包内source_reference附录。
 
 **2026-12-22 DLIA 启动边界（RTL 修订）**：普通连续扫描的 WMS 参考模式下，START_ACQ 先开 ADC，首笔转换可能早于 WMS 起扫。在 DLIA 从禁用变为启用且相位尚无效时记下旧周期号；首笔正式样本前，仅跳过捕获标签仍属旧周期、相位无效且 ADC 标志全零的样本。即使它在起扫后才出队，也不计入周期点数、不置 `0x500C/0x510C` bit7。新周期的首笔无效相位、周期内失相和输入饱和仍报错。既有 sticky 位不自动清除。独立参考、PPS、RAW 和上传格式不变。此说明不代表板上镜像已更新。
 

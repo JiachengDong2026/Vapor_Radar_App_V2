@@ -1,5 +1,5 @@
 `timescale 1ns/1ps
-module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=50000000,FAST=0,SERIAL=0);
+module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=50000000,FAST=0,SERIAL=0,NATIVE=0);
     reg CLK_FPGA_25MHZ=0;
     wire [31:0] FPGA_GPIF_DQ;
     wire [12:0] FPGA_GPIF_CTL;
@@ -184,6 +184,7 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
     integer raw_written[0:1],raw_read[0:1];
     integer physical_captures=0,physical_lookup;
     integer complete_scans[0:3];
+    integer captured[0:127],h_received[0:1];
     integer stop_sequence=0;
     realtime last_cnv=0;
     always @(posedge ADC_AD4630_CNV)begin
@@ -238,6 +239,7 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             if(capture_count[0]>0 && (dut.raw0_capture_timestamp-last_capture[0]!=(FAST?50:100) && (!FAST || dut.raw0_capture_timestamp-last_capture[0]!=51)))$fatal(1,"ADC0 sample spacing");
             if(dut.raw0_capture_phase_valid && dut.raw0_cycle_timestamp!==cycle_tick[dut.raw0_capture_cycle_id])$fatal(1,"ADC0 cycle tag");
             if(FAST && dut.raw0_capture_phase_valid)begin
+                captured[dut.raw0_capture_cycle_id]=captured[dut.raw0_capture_cycle_id]+1;
                 raw_expected[0+raw_written[0]]=dut.raw0_data;
                 raw_written[0]=raw_written[0]+1;
             end
@@ -255,6 +257,7 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             if(capture_count[1]>0 && (dut.raw1_capture_timestamp-last_capture[1]!=(FAST?50:100) && (!FAST || dut.raw1_capture_timestamp-last_capture[1]!=51)))$fatal(1,"ADC1 sample spacing");
             if(dut.raw1_capture_phase_valid && dut.raw1_cycle_timestamp!==cycle_tick[64+dut.raw1_capture_cycle_id])$fatal(1,"ADC1 cycle tag");
             if(FAST && dut.raw1_capture_phase_valid)begin
+                captured[64+dut.raw1_capture_cycle_id]=captured[64+dut.raw1_capture_cycle_id]+1;
                 raw_expected[65536+raw_written[1]]=dut.raw1_data;
                 raw_written[1]=raw_written[1]+1;
             end
@@ -295,7 +298,9 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         for(i=total;i<byte_count;i=i+1)if(frame[i]!=0)$fatal(1,"VLP padding");
         if(frame[6]==2)begin
             if(seq!=responses+1 || {frame[19],frame[18]}!=expected_command[seq] || {frame[17],frame[16]}!=1 || word_at(40)!=0)$fatal(1,"command response seq=%d mid=%h status=%d",seq,word_at(16),word_at(40));
-            if(expected_command[seq]==2)begin if(payload!=16)$fatal(1,"READ response length");read_value=word_at(52);end
+            if(expected_command[seq]==1)begin
+                if(payload!=28 || word_at(64)!=='h7f)$fatal(1,"dual native capability");
+            end else if(expected_command[seq]==2)begin if(payload!=16)$fatal(1,"READ response length");read_value=word_at(52);end
             else if(payload!=4)$fatal(1,"action/write response length");
             if(seq==stop_sequence)begin
                 if(dut.wms_running!=0 || dut.channel_idle!=3 || dut.action_busy)$fatal(1,"STOP responded before complete");
@@ -334,7 +339,8 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             end else begin
                 frag_count=word_at(52)>>16;
                 frag_index=word_at(52)&65535;frag_first=word_at(56);frag_points=word_at(60);
-                if(word_at(40)!=2 || word_at(44)!=(FAST?99869:100000) || word_at(64)!=8 || payload!=32+word_at(60)*8 || word_at(60)>17)$fatal(1,"DILA schema/fragment");
+                if(word_at(40)!=2 || word_at(44)!=(NATIVE?1997395:FAST?99869:100000) || word_at(64)!=8 || payload!=32+word_at(60)*8 || word_at(60)>(NATIVE?256:17))$fatal(1,"DILA schema/fragment");
+                if(NATIVE)h_received[lane-2]=h_received[lane-2]+frag_points;
                 if(frag_count>1)fragments[lane]=fragments[lane]+1;
             end
             if(word_at(32)!=fragment_cycle[lane])begin
@@ -343,7 +349,9 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
                 cycle_fragments[lane]=frag_count;cycle_points[lane]=word_at(48);
                 if(SERIAL)begin
                     $display("SCAN lane=%0d cycle=%0d points=%0d flags=%h",lane,word_at(32),word_at(48),word_at(20));
-                    if((lane<2 ? (word_at(48)==19973 || word_at(48)==19974) : (word_at(48)==998 || word_at(48)==999)))complete_scans[lane]=complete_scans[lane]+1;
+                    if(NATIVE && (word_at(48)!==captured[(lane%2)*64+word_at(32)] ||
+                       (word_at(32)!=stop_cycle[lane%2] && (word_at(20)&'h28)!=0)))$fatal(1,"native cycle mismatch");
+                    if((lane<2 || NATIVE ? (word_at(48)==19973 || word_at(48)==19974) : (word_at(48)==998 || word_at(48)==999)))complete_scans[lane]=complete_scans[lane]+1;
                 end
             end
             if(frag_index!=next_fragment[lane] || frag_first!=next_point[lane] || frag_count!=cycle_fragments[lane] || word_at(48)!=cycle_points[lane])$fatal(1,"fragment ordering/total lane=%d",lane);
@@ -384,8 +392,10 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
             fragment_cycle[n]=32'hffffffff;next_fragment[n]=0;next_point[n]=0;cycle_fragments[n]=0;cycle_points[n]=0;
         end
         for(n=0;n<2;n=n+1)begin raw_written[n]=0;raw_read[n]=0;capture_count[n]=0;last_capture[n]=0;stop_cycle[n]=32'hffffffff;end
-        for(n=0;n<128;n=n+1)cycle_tick[n]=0;
+        for(n=0;n<128;n=n+1)begin cycle_tick[n]=0;captured[n]=0;end
+        h_received[0]=0;h_received[1]=0;
         wait(CYUSB_RSTN);repeat(50)@(negedge CLK_FPGA_25MHZ);
+        if(NATIVE)command(1,0);
         // Admit periodic P2 status as this test now runs beyond 10 ms.
         write_reg(32'h002c,2,0);write_reg(32'h0030,32'h00030000,0);write_reg(32'h0050,3,0);
         write_reg(32'h403c,1,0);write_reg(32'h413c,1,0);
@@ -401,8 +411,8 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
         end else begin
             write_reg(32'h2010,1000000,1);write_reg(32'h2110,2000000,1);
         end
-        write_reg(32'h501c,100000,0);write_reg(32'h511c,100000,0);
-        write_reg(32'h5040,17,0);write_reg(32'h5140,17,0);
+        write_reg(32'h501c,NATIVE?0:100000,0);write_reg(32'h511c,NATIVE?0:100000,0);
+        write_reg(32'h5040,NATIVE?256:17,0);write_reg(32'h5140,NATIVE?256:17,0);
         write_reg(32'h5020,FAST?3:7,1);write_reg(32'h5120,FAST?3:7,1);
         polls=0;read_reg(32'h4108);
         while(!read_value[1])begin #10000;read_reg(32'h4108);polls=polls+1;if(polls>50)$fatal(1,"AD4630 dual init");end
@@ -421,6 +431,7 @@ module tb_vapor_ad4630_dual_integration #(parameter integer GPIF_TEST_HZ=5000000
                    next_fragment[n]!=cycle_fragments[n])$fatal(1,"fast incomplete lane %d",n);
             end
             for(n=0;n<2;n=n+1)begin
+                if(NATIVE && h_received[n]!=raw_written[n])$fatal(1,"native point loss");
                 if(raw_read[n]!=raw_written[n] || raw_read[n]<19973)$fatal(1,"RAW lost samples");
                 read_reg('h5024+n*256);if(read_value!=='h40104)$fatal(1,"fast LPF profile");
                 read_reg('h3028+n*256);if(read_value<(SERIAL?10000:8800))$fatal(1,"DAC inactive %d",read_value);

@@ -6,7 +6,8 @@ module dila_output_fifo #(parameter WIDTH=34, parameter ADDRESS_BITS=13)(
     output wire busy
 );
     localparam DEPTH = 1 << ADDRESS_BITS;
-    (* ram_style="block" *) reg [WIDTH-1:0] memory[0:DEPTH-1];
+    localparam RAM_STYLE = ADDRESS_BITS >= 16 ? "ultra" : "block";
+    (* ram_style=RAM_STYLE *) reg [WIDTH-1:0] memory[0:DEPTH-1];
     reg [ADDRESS_BITS-1:0] write_address, read_address;
     reg [ADDRESS_BITS:0] used;
     wire write_word = s_valid && s_ready;
@@ -31,7 +32,7 @@ module dila_output_fifo #(parameter WIDTH=34, parameter ADDRESS_BITS=13)(
     end
 endmodule
 
-module dila_output_queue(
+module dila_output_queue #(parameter integer WORD_BITS=13)(
     input wire clk, reset,
     input wire s_valid, output wire s_ready, input wire [31:0] s_data,
     input wire s_sof, s_last, input wire [127:0] s_metadata,
@@ -42,7 +43,7 @@ module dila_output_queue(
     wire word_ready, descriptor_ready, word_valid, descriptor_valid;
     assign s_ready = word_ready && (!s_sof || descriptor_ready);
     assign m_valid = word_valid && descriptor_valid;
-    dila_output_fifo #(.WIDTH(34)) words(
+    dila_output_fifo #(.WIDTH(34),.ADDRESS_BITS(WORD_BITS)) words(
         .clk(clk), .reset(reset), .s_valid(s_valid && s_ready), .s_ready(word_ready),
         .s_data({s_sof,s_last,s_data}), .m_valid(word_valid), .m_ready(m_valid && m_ready),
         .m_data({m_sof,m_last,m_data}), .busy(busy));

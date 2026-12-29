@@ -15,6 +15,7 @@
 // RAW schema 2, AI8 scan/schema 3, EPSILON downlink/RTCM and DLIA cutoff profiles.
 `define TLV_TAG_AI8_CHANNEL          16'h0468
 `define HOST_EXTENSION_FLAGS         32'h0000003F
+`define HOST_EXT_DILA_NATIVE         32'h00000040
 `define CFG_DATA_WIDTH               32
 `define SAMPLE_DATA_WIDTH            32
 `define SAMPLE_FLAGS_WIDTH           8

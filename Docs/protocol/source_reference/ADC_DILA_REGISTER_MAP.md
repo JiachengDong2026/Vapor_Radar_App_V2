@@ -50,7 +50,7 @@ The PHY initializes at power-up even when acquisition enable is zero. ADC0 reset
 |10|RW shadow|Independent reference frequency in mHz:1..1000000000; default1000000|
 |14|RW shadow|1f phase offset, U32 turn|
 |18|RW shadow|2f phase correction, U32 turn|
-|1C|RW shadow|Requested output Hz;1..input_rate/8, default10000|
+|1C|RW shadow|Requested output Hz; 1..input_rate/8, default 10000. With extensions.bit6, 0 follows the actual ADC rate on commit (factor 1)|
 |20|RW shadow|MODE bit0 WMS reference (else independent), bit1 magnitude enable, bit2 LPF bypass. Bits31:3 rejected. Formats0/2 require bit1=1. Default3.|
 |24|RO|Built-in profile00040101 (1M) or 00040102 (12.5M) or 00040103 (1960784 Hz) or 00040104 (1997395 Hz); custom SOS profile80000000 OR order|
 |28|RO|Numeric descriptor20112E10: sample32, LUTQ1.17, coeff46 fractional, state16 fractional|
@@ -59,7 +59,7 @@ The PHY initializes at power-up even when acquisition enable is zero. ADC0 reset
 |34|W1C|Filter saturation count: sum of saturation pulses from enabled sections (up to4)|
 |38|RO|Output point count|
 |3C|RO|Total queued points in both banks|
-|40|RW shadow|Fragment points1..256, default256|
+|40|RW shadow|Fragment points 1..256, default 256; native commit requires 128..256|
 |44|RO|Most recently computed fragment count|
 |48|RO|Frame capacity drop count (soft reset clears)|
 |4C|RO extension|Actual output Hz at most recent commit|

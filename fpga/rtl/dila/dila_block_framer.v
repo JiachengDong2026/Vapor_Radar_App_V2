@@ -18,7 +18,9 @@ module dila_block_framer #(
     output wire [63:0] m_timestamp,output wire [31:0] m_cycle_id,output wire [31:0] m_flags
 );
     localparam integer WORDS=OUTPUT_FORMAT==0?2:(OUTPUT_FORMAT==1?4:6);
-    (* ram_style="block" *) reg [191:0] memory[0:2*MAX_POINTS-1];
+    localparam RAM_STYLE = MAX_POINTS > 4096 ? "ultra" : "block";
+    // Store only the transmitted fields, in wire order (H1 then H2 for format 0).
+    (* ram_style=RAM_STYLE *) reg [WORDS*32-1:0] memory[0:2*MAX_POINTS-1];
     reg [1:0] sealed;
     reg active,write_bank;
     reg [31:0] bank_count[0:1],bank_cycle[0:1],bank_flags[0:1],bank_rate[0:1],bank_frag[0:1];
@@ -27,7 +29,7 @@ module dila_block_framer #(
     reg read_bank;
     reg [31:0] frag_index,frag_count,point_index,frag_size,frag_first;
     reg [2:0] header_index,word_index;
-    reg [191:0] point_cache;
+    reg [WORDS*32-1:0] point_cache;
     reg [31:0] count_left;
     reg mem_write;
     reg [31:0] mem_write_address;
@@ -64,10 +66,7 @@ module dila_block_framer #(
             6:m_data=WORDS*4;
             default:m_data=0;
         endcase
-        else if(state==4)begin
-            if(OUTPUT_FORMAT==0)m_data=word_index==0?point_cache[159:128]:point_cache[191:160];
-            else m_data=point_cache[word_index*32+:32];
-        end
+        else if(state==4)m_data=point_cache[word_index*32+:32];
     end
     always @*begin
         mem_write=0;mem_write_address=0;
@@ -83,7 +82,7 @@ module dila_block_framer #(
     end
     // RAM ports deliberately have no reset; validity is owned by resettable descriptors.
     always @(posedge clk)begin
-        if(mem_write)memory[mem_write_address]<=point_data;
+        if(mem_write)memory[mem_write_address]<=OUTPUT_FORMAT==0 ? point_data[191:128] : point_data[WORDS*32-1:0];
         if(state==3 || (state==2 && m_ready && header_index==7))
             point_cache<=memory[read_bank*MAX_POINTS+point_index];
     end

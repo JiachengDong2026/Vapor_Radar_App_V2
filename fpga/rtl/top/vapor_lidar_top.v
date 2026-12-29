@@ -1288,7 +1288,7 @@ module vapor_lidar_top #(parameter integer SIMULATION=0,GPIF_CLK_HZ=50000000,
         .ready(maintenance_ack),.error(maintenance_error),.rdata(maintenance_data),.booting(nv_booting),
         .bus_valid(master_valid[3]),.bus_write(master_write[3]),.bus_addr(master_addr[127:96]),.bus_data(master_wdata[127:96]),
         .bus_ready(master_ready[3]),.bus_error(master_error[3]),.bus_rdata(master_rdata[127:96]));
-    cmd_decoder #(.ACTION_TIMEOUT(300000000)) u_decoder(
+    cmd_decoder #(.ACTION_TIMEOUT(300000000),.DILA_NATIVE(DUAL_AD4630)) u_decoder(
         .sys_clk(sys_clk),
         .rst_sys_n(rst_control_n),
         .timestamp_now(timestamp_now),

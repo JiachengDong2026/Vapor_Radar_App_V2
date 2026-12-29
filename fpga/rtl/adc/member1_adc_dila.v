@@ -1,3 +1,4 @@
+`include "register_map.vh"
 module member1_adc_dila #(
     parameter integer SYS_CLK_HZ = 100000000,
     parameter integer SIMULATION = 0,
@@ -140,6 +141,7 @@ module member1_adc_dila #(
     assign {raw0_capture_time_sync_valid,raw0_capture_phase_valid,raw0_cycle_timestamp,raw0_capture_timestamp,
         raw0_capture_phase,raw0_capture_cycle_id,raw0_flags,raw0_data}=raw0_pack;
     dila_core #(.SYS_CLK_HZ(SYS_CLK_HZ),.INPUT_RATE_HZ(1000000),.USE_CAPTURE_TAGS(1),
+        .NATIVE_SUPPORTED(DUAL_AD4630),.MAX_POINTS(DUAL_AD4630 ? `DILA_NATIVE_POINTS : 4096),
         .SOURCE_ID(16'h0030),.BASE_ADDR(32'h5000)) u_dila0(
         .processing_start_event(processing_start_event[0]),
         .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.sample_valid(din0_valid),.sample_ready(din0_ready),
@@ -175,6 +177,7 @@ module member1_adc_dila #(
     assign {raw1_capture_time_sync_valid,raw1_capture_phase_valid,raw1_cycle_timestamp,raw1_capture_timestamp,
         raw1_capture_phase,raw1_capture_cycle_id,raw1_flags,raw1_data}=raw1_pack;
     dila_core #(.SYS_CLK_HZ(SYS_CLK_HZ),.INPUT_RATE_HZ(DUAL_AD4630?1000000:12500000),.USE_CAPTURE_TAGS(1),
+        .NATIVE_SUPPORTED(DUAL_AD4630),.MAX_POINTS(DUAL_AD4630 ? `DILA_NATIVE_POINTS : 4096),
         .SOURCE_ID(16'h0031),.BASE_ADDR(32'h5100)) u_dila1(
         .processing_start_event(processing_start_event[1]),
         .sys_clk(sys_clk),.rst_sys_n(rst_sys_n),.sample_valid(din1_valid),.sample_ready(din1_ready),

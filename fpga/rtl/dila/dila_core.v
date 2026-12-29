@@ -8,7 +8,8 @@ module dila_core #(
     parameter integer OUTPUT_FORMAT=0,
     parameter integer MAX_POINTS=4096,
     parameter [15:0] SOURCE_ID=16'h0030,
-    parameter [31:0] BASE_ADDR=32'h5000
+    parameter [31:0] BASE_ADDR=32'h5000,
+    parameter integer NATIVE_SUPPORTED=0
 )(
     input wire sys_clk,input wire rst_sys_n,
     input wire sample_valid,output wire sample_ready,input wire [31:0] sample_data,input wire [7:0] sample_flags,
@@ -63,7 +64,7 @@ module dila_core #(
     reg [9:0] flush_timer;
     reg flush_pending,drain_pending,wms_valid_prev;
     reg [31:0] flush_cycle;
-    reg [2:0] cooldown;
+    reg [5:0] cooldown;
     wire hit=cfg_valid && cfg_addr[31:8]==BASE_ADDR[31:8];
     wire [7:0] ofs=cfg_addr[7:0];
     wire [31:0] mask={{8{cfg_wstrb[3]}},{8{cfg_wstrb[2]}},{8{cfg_wstrb[1]}},{8{cfg_wstrb[0]}}};
@@ -137,13 +138,15 @@ module dila_core #(
                     !coefficients_shape_valid(coeff_shadow,order_shadow) ||
                     design_rate_shadow!=input_rate || design_cutoff_shadow==0 || {design_cutoff_shadow,1'b0}>={1'b0,design_rate_shadow}))cfg_error=1;
                 if(cfg_write && wd[2] && wd[3:1]!=3'b010)cfg_error=1;
+                // Bound packet overhead at the full dual-ADC point rate.
+                if(cfg_write && wd[2] && NATIVE_SUPPORTED && rate_shadow==`DILA_RATE_FOLLOW_ADC && frag_shadow<128)cfg_error=1;
             end
             8'h08:begin cfg_rdata={23'd0,time_sync_valid,|error_status,error_status[2],frame_level>=MAX_POINTS,enable,1'b0,pending,1'b1,enable};cfg_error=cfg_write;end
             8'h0c:cfg_rdata=error_status;
             8'h10:begin cfg_rdata=frequency_shadow;merged=(frequency_shadow&~mask)|wd;if(cfg_write && (merged==0 || merged>1000000000))cfg_error=1;end
             8'h14:cfg_rdata=phase1_shadow;
             8'h18:cfg_rdata=phase2_shadow;
-            8'h1c:begin cfg_rdata=rate_shadow;merged=(rate_shadow&~mask)|wd;if(cfg_write && (merged==0 || merged>(input_rate>>3)))cfg_error=1;end
+            8'h1c:begin cfg_rdata=rate_shadow;merged=(rate_shadow&~mask)|wd;if(cfg_write && ((!NATIVE_SUPPORTED && merged==0) || merged>(input_rate>>3)))cfg_error=1;end
             8'h20:begin cfg_rdata=mode_shadow;merged=(mode_shadow&~mask)|wd;if(cfg_write && (|merged[31:3] || (OUTPUT_FORMAT!=1 && !merged[1])))cfg_error=1;end
             8'h24:begin cfg_rdata=coeff_active_custom?(32'h80000000|order_active):(INPUT_RATE_HZ==12500000?32'h00040102:limit_profile?32'h00040104:fast_profile?32'h00040103:32'h00040101);cfg_error=cfg_write;end
             8'h28:begin cfg_rdata=32'h20112e10;cfg_error=cfg_write;end
@@ -355,7 +358,7 @@ module dila_core #(
         .boundary_valid(pps_mode?burst_boundary:boundary_fire),.boundary_cycle(pps_mode?(live_cycle+1'b1):flush_cycle),.boundary_partial(pps_mode?(burst_partial || (expected_per_cycle!=0 && input_count!=expected_per_cycle)):drain_pending),.drop_count(frame_drops),.last_fragment_count(frame_fragments),.level(frame_level),
         .m_valid(frame_valid),.m_ready(frame_ready),.m_data(frame_data),.m_keep(m_keep),.m_sof(frame_sof),.m_last(frame_last),
         .m_source_id(m_source_id),.m_msg_id(m_msg_id),.m_timestamp(frame_timestamp),.m_cycle_id(frame_cycle),.m_flags(frame_flags));
-    dila_output_queue u_output_queue(.clk(sys_clk),.reset(!local_rst_n || clear_fifo),
+    dila_output_queue #(.WORD_BITS(NATIVE_SUPPORTED ? 16 : 13)) u_output_queue(.clk(sys_clk),.reset(!local_rst_n || clear_fifo),
         .s_valid(frame_valid),.s_ready(frame_ready),.s_data(frame_data),.s_sof(frame_sof),.s_last(frame_last),
         .s_metadata({frame_timestamp,frame_cycle,frame_flags}),
         .m_valid(m_valid),.m_ready(m_ready),.m_data(m_data),.m_sof(m_sof),.m_last(m_last),
@@ -419,7 +422,9 @@ module dila_core #(
                     enable<=(enable&~mask[0])|wd[0];
                     if(wd[2])begin
                         pending<=1;prepared<=0;cutoff_commit<=cutoff_shadow;frequency_commit<=frequency_shadow;phase1_commit<=phase1_shadow;phase2_commit<=phase2_shadow;
-                        rate_commit<=rate_shadow;mode_commit<=mode_shadow;frag_commit<=frag_shadow;input_rate_commit<=input_rate;
+                        // Resolve the persistent follow-ADC request against this commit's actual rate.
+                        rate_commit<=(NATIVE_SUPPORTED && rate_shadow==`DILA_RATE_FOLLOW_ADC) ? input_rate : rate_shadow;
+                        mode_commit<=mode_shadow;frag_commit<=frag_shadow;input_rate_commit<=input_rate;
                         if(custom_upload_requested && order_shadow!=0)begin
                             coeff_commit<=coeff_shadow;coeff_commit_custom<=1;order_commit<=order_shadow;
                             design_rate_commit<=design_rate_shadow;design_cutoff_commit<=design_cutoff_shadow;
@@ -477,7 +482,10 @@ module dila_core #(
                 decimation<=factor_next;rate_actual<=rate_next;phase_step<=phase_next;pending<=0;prepared<=0;
             end
             if(sample_fire)begin
-                cooldown<=5;ref_tag<=sample_tag;ref_sample<=sample_data;
+                // A magnitude takes 35 clocks including start. Respect this even
+                // when the tagged input FIFO drains faster than the ADC cadence.
+                cooldown<=(NATIVE_SUPPORTED && decimation==1) ? 34 : 5;
+                ref_tag<=sample_tag;ref_sample<=sample_data;
                 ref_phase<=mode_active[0]?sample_tag[63:32]:(sample_tag[95:64]*phase_step);
                 if(input_new_cycle)begin
                     have_prev_cycle<=have_input_cycle;prev_cycle<=last_input_cycle;

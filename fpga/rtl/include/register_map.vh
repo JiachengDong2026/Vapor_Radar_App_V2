@@ -151,6 +151,8 @@
 `define REG_DILA_PHASE_1F_U32       8'h14
 `define REG_DILA_PHASE_2F_CORR_U32  8'h18
 `define REG_DILA_OUTPUT_RATE_HZ     8'h1C
+`define DILA_RATE_FOLLOW_ADC       32'd0  // Only with HOST_EXT_DILA_NATIVE
+`define DILA_NATIVE_POINTS         20480
 `define REG_DILA_MODE               8'h20
 `define REG_DILA_LPF_PROFILE        8'h24
 `define REG_DILA_DATA_Q_FORMAT      8'h28

@@ -2,7 +2,7 @@
 `default_nettype none
 // Executes only a CRC-validated vlp_cmd_rx candidate. Parser storage remains
 // owned until the complete response is accepted; failed CRC never reaches cfg.
-module cmd_decoder #(parameter integer CFG_TIMEOUT=2048, ACTION_TIMEOUT=10000000)(
+module cmd_decoder #(parameter integer CFG_TIMEOUT=2048, ACTION_TIMEOUT=10000000, DILA_NATIVE=0)(
     input wire sys_clk,rst_sys_n,
     input wire [63:0] timestamp_now,
     input wire command_valid,
@@ -128,7 +128,7 @@ module cmd_decoder #(parameter integer CFG_TIMEOUT=2048, ACTION_TIMEOUT=10000000
                     3:response_write_data=100000000;
                     4:response_write_data=8192;
                     5:response_write_data=4096;
-                    6:response_write_data=`HOST_EXTENSION_FLAGS;
+                    6:response_write_data=`HOST_EXTENSION_FLAGS | (DILA_NATIVE ? `HOST_EXT_DILA_NATIVE : 0);
                     default:response_write=0;
                 endcase
             end
