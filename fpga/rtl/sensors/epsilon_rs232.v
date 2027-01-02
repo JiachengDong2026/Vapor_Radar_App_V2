@@ -88,7 +88,7 @@ module epsilon_rs232 #(
         .cfg_ready(mailbox_ready),.cfg_error(mailbox_error),.cfg_rdata(mailbox_rdata),.cfg_error_code(mailbox_error_code),
         .rx_valid(byte_valid && !framing_error && !parity_error),.rx_data(byte_data),
         .version_valid(recovery_good_frame && id==`EPSILON_MSG_VERSION && length==40),
-        .version_payload(frame[7*8+:320]),
+        .version_payload(frame[7*8+:320]),.navigation_valid(nav_valid),
         .txd(mailbox_txd),.correction_txd(correction_serial),.busy(mailbox_busy),.reserve_uart(mailbox_reserve));
     integer j;
     function [7:0] crc8_step;

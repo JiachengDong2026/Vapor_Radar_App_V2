@@ -397,6 +397,9 @@
 `define REG_EPSILON_TX_LENGTH    8'h44
 `define REG_EPSILON_TX_KIND      8'h48
 `define EPSILON_KIND_VERSION     32'd2
+`define EPSILON_KIND_REBOOT      32'd3
+`define EPSILON_KIND_RAW         32'd4
+`define EPSILON_KIND_RAW_TX      32'd5
 `define EPSILON_MSG_VERSION      8'h39
 `define REG_EPSILON_TX_STATUS    8'h4C
 `define REG_EPSILON_TX_BYTES     8'h50

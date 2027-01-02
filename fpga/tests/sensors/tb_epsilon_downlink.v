@@ -87,6 +87,27 @@ module tb_epsilon_downlink;
             send_byte(8'hfd);
         end
     endtask
+    defparam dut.command_mailbox.ENTRY_MS=60;
+    defparam dut.command_mailbox.PROMPT_MS=70;
+    defparam dut.command_mailbox.RECOVERY_MS=20;
+    task navigation;
+        input corrupt;integer k;
+        begin
+            send_ascii_reply(56'hfc5066076b0000,7);
+            for(k=0;k<102;k=k+1)send_byte(k==0 && corrupt);
+            send_byte(8'hfd);
+        end
+    endtask
+    task reboot_prompt;
+        reg [159:0] commands;integer k;
+        begin
+            commands={"#fconfig",16'h0d0a,"#freboot",16'h0d0a};
+            stage_ascii({"#freboot",16'h0d0a},10);base=tx_count;bus.write32('h6240,1);
+            wait(tx_count==base+10);#20000;send_ascii_reply({"*#OK",16'h0d0a},6);
+            wait(tx_count==base+20);#20000;bus.expect_error(1,'h6248,5);
+            for(k=0;k<20;k=k+1)if(wire_bytes[base+k]!==commands[(19-k)*8+:8])$fatal(1,"reboot byte %d",k);
+        end
+    endtask
     reg [95:0] query;
     initial begin
         $readmemh("rtcm_max.hex",rtcm);$readmemh("rtcm_main_expected.hex",main_expected);
@@ -153,10 +174,35 @@ module tb_epsilon_downlink;
         bus.expect_error(1,'h6244,1030);bus.expect_error(1,'h6260,2048);
         bus.write32('h6244,7);bus.write32('h6248,0);bus.write32('h6268,'h736d6623);bus.write32('h6268,'h000a0d67);
         bus.write32('h6240,1);wait_done;if(value[7:0]!=1)$fatal(1,"ASCII response timeout");
+        bus.expect_error(1,'h6248,6);
+        bus.write32('h6248,4);stage_ascii(32'h00ff7900,4);base=tx_count;
+        bus.write32('h6274,1);bus.expect_error(1,'h6240,1);bus.write32('h6274,0);
+        bus.write32('h6240,1);wait(tx_count==base+4);#20000;
+        if({wire_bytes[base],wire_bytes[base+1],wire_bytes[base+2],wire_bytes[base+3]}!==32'h00ff7900)$fatal(1,"raw TX");
+        send_ascii_reply(40'h000dffff00,5);check_ascii_reply(40'h000dffff00,5);
+        bus.write32('h6248,5);bus.write32('h6274,1);observe_secondary=1;
+        stage_ascii({"y",16'h0d0a},3);base=tx_count;bus.write32('h6240,1);wait_done;
+        if(value!==32'h20000 || tx_count!=base+3 || wire_bytes[base]!="y")$fatal(1,"raw secondary TX");
+        bus.write32('h6274,0);observe_secondary=0;
+        bus.write32('h6248,3);stage_ascii({"#freset",16'h0d0a},9);base=tx_count;bus.write32('h6240,1);wait_done;
+        if(value!==32'h20007 || tx_count!=base)$fatal(1,"invalid reboot token");
+        reboot_prompt;send_ascii_reply("!(y/n)",6);wait_done;
+        if(value!==32'h20006 || tx_count!=base+20)$fatal(1,"unsafe confirmation");
+        reboot_prompt;send_ascii_reply("(y/n)",5);bus.write32('h6204,0);wait_done;
+        if(value!==32'h20004 || tx_count!=base+20)$fatal(1,"cancelled reboot confirmed");
+        bus.write32('h6204,1);reboot_prompt;send_ascii_reply("(y/n)",5);
+        wait(tx_count==base+23);wait_done;
+        if(value!==32'h20001 || tx_count!=base+23)$fatal(1,"missing navigation or duplicate confirmation");
+        reboot_prompt;send_ascii_reply("(y/n)",5);
+        #60000000;if(tx_count!=base+20)$fatal(1,"early confirmation");
+        wait(tx_count==base+23);#20000;
+        if({wire_bytes[base+20],wire_bytes[base+21],wire_bytes[base+22]}!==24'h790d0a)$fatal(1,"confirmation");
+        navigation(0);navigation(1);bus.read32('h624c,value);if(!value[16])$fatal(1,"early or bad navigation accepted");
+        navigation(0);wait_done;if(value!==32'h20000)$fatal(1,"navigation did not complete reboot");
         stage_rtcm(0);base=tx_count;bus.write32('h6240,1);
         wait(tx_count>base);bus.expect_error(1,'h6204,3);bus.write32('h6204,0);wait_done;
         if(value[7:0]!=4 || tx_count!=base+1069)$fatal(1,"RTCM disable truncated a frame");
-        $display("TEST_PASS tb_epsilon_downlink version request/CRC/timeout, MAIN UART ASCII response, full 1029-byte RTCM CRC24Q, MAIN FDILink 0x73 five fragments/CRC8/CRC16, secondary UART, no partial/invalid TX, busy/disabled/size rejection, timeout");$finish;
+        $display("TEST_PASS tb_epsilon_downlink guarded reboot/navigation and binary mailbox, version request/CRC/timeout, MAIN UART ASCII response, full 1029-byte RTCM CRC24Q, MAIN FDILink 0x73 five fragments/CRC8/CRC16, secondary UART, no partial/invalid TX, busy/disabled/size rejection, timeout");$finish;
     end
-    initial begin #(64'd1300000000);$fatal(1,"EPSILON downlink timeout");end
+    initial begin #(64'd2000000000);$fatal(1,"EPSILON downlink timeout");end
 endmodule
